@@ -29,4 +29,12 @@ internal sealed class ApiKeyRepository(ShortenerDbContext db) : IApiKeyRepositor
         db.ApiKeys.Update(apiKey);
         await db.SaveChangesAsync(ct);
     }
+
+    public Task TouchLastUsedAsync(Guid id, DateTimeOffset now, TimeSpan minInterval, CancellationToken ct)
+    {
+        var threshold = now - minInterval;
+        return db.ApiKeys
+            .Where(k => k.Id == id && (k.LastUsedAtUtc == null || k.LastUsedAtUtc < threshold))
+            .ExecuteUpdateAsync(set => set.SetProperty(k => k.LastUsedAtUtc, now), ct);
+    }
 }

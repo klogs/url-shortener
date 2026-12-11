@@ -392,6 +392,136 @@ export async function changeTenantPlan(
   if (!res.ok) throw new Error(`Failed to change plan (${res.status})`);
 }
 
+// ── Authenticated: current user ───────────────────────────────────────────────
+
+export interface Me {
+  isAdmin: boolean;
+}
+
+export async function getMe(token: string): Promise<Me> {
+  const res = await apiFetch("/api/v1/me", token);
+  if (!res.ok) throw new Error(`Failed to load current user (${res.status})`);
+  return res.json() as Promise<Me>;
+}
+
+// ── Admin: tenant API keys ────────────────────────────────────────────────────
+
+export const API_KEY_SCOPES = ["links:write"] as const;
+
+export interface ApiKeyDto {
+  id: string;
+  name: string;
+  keyPrefix: string;
+  scopes: string[];
+  isRevoked: boolean;
+  expiresAt: string | null;
+  lastUsedAtUtc: string | null;
+  createdAtUtc: string;
+  allowedIps: string[];
+  requestsPerMinute: number | null;
+  requestsPerDay: number | null;
+}
+
+export interface ApiKeyInput {
+  name: string;
+  scopes: string[];
+  expiresAt: string | null;
+  allowedIps: string[];
+  requestsPerMinute: number | null;
+  requestsPerDay: number | null;
+}
+
+export interface CreatedApiKey extends Omit<ApiKeyDto, "isRevoked" | "lastUsedAtUtc"> {
+  rawKey: string;
+}
+
+async function problemMessage(res: Response, fallback: string): Promise<string> {
+  try {
+    const body = (await res.json()) as { detail?: string; title?: string };
+    return body.detail ?? body.title ?? `${fallback} (${res.status})`;
+  } catch {
+    return `${fallback} (${res.status})`;
+  }
+}
+
+// Tenant self-service: the tenant is resolved from the token server-side.
+export async function listMyApiKeys(token: string): Promise<ApiKeyDto[]> {
+  const res = await apiFetch("/api/v1/api-keys", token);
+  if (!res.ok) throw new Error(await problemMessage(res, "Failed to load API keys"));
+  return res.json() as Promise<ApiKeyDto[]>;
+}
+
+export async function createMyApiKey(token: string, input: ApiKeyInput): Promise<CreatedApiKey> {
+  const res = await apiFetch("/api/v1/api-keys", token, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) throw new Error(await problemMessage(res, "Failed to create API key"));
+  return res.json() as Promise<CreatedApiKey>;
+}
+
+export async function updateMyApiKey(
+  token: string,
+  keyId: string,
+  input: ApiKeyInput
+): Promise<ApiKeyDto> {
+  const res = await apiFetch(`/api/v1/api-keys/${keyId}`, token, {
+    method: "PUT",
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) throw new Error(await problemMessage(res, "Failed to update API key"));
+  return res.json() as Promise<ApiKeyDto>;
+}
+
+export async function revokeMyApiKey(token: string, keyId: string): Promise<void> {
+  const res = await apiFetch(`/api/v1/api-keys/${keyId}`, token, { method: "DELETE" });
+  if (!res.ok) throw new Error(await problemMessage(res, "Failed to revoke API key"));
+}
+
+export async function listTenantApiKeys(token: string, tenantId: string): Promise<ApiKeyDto[]> {
+  const res = await apiFetch(`/api/v1/admin/tenants/${tenantId}/api-keys`, token);
+  if (!res.ok) throw new Error(await problemMessage(res, "Failed to load API keys"));
+  return res.json() as Promise<ApiKeyDto[]>;
+}
+
+export async function createTenantApiKey(
+  token: string,
+  tenantId: string,
+  input: ApiKeyInput
+): Promise<CreatedApiKey> {
+  const res = await apiFetch(`/api/v1/admin/tenants/${tenantId}/api-keys`, token, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) throw new Error(await problemMessage(res, "Failed to create API key"));
+  return res.json() as Promise<CreatedApiKey>;
+}
+
+export async function updateTenantApiKey(
+  token: string,
+  tenantId: string,
+  keyId: string,
+  input: ApiKeyInput
+): Promise<ApiKeyDto> {
+  const res = await apiFetch(`/api/v1/admin/tenants/${tenantId}/api-keys/${keyId}`, token, {
+    method: "PUT",
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) throw new Error(await problemMessage(res, "Failed to update API key"));
+  return res.json() as Promise<ApiKeyDto>;
+}
+
+export async function revokeTenantApiKey(
+  token: string,
+  tenantId: string,
+  keyId: string
+): Promise<void> {
+  const res = await apiFetch(`/api/v1/admin/tenants/${tenantId}/api-keys/${keyId}`, token, {
+    method: "DELETE",
+  });
+  if (!res.ok) throw new Error(await problemMessage(res, "Failed to revoke API key"));
+}
+
 // ── Authenticated: analytics ──────────────────────────────────────────────────
 
 export interface DailyPoint {

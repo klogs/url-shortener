@@ -55,6 +55,7 @@ public static class DependencyInjection
         services.AddScoped<ILinkStatsRepository, LinkStatsRepository>();
         services.AddScoped<IClickEventRepository, ClickEventRepository>();
         services.AddScoped<IApiKeyAuthenticator, ApiKeyAuthenticator>();
+        services.AddSingleton<IApiKeyRateLimiter, RedisApiKeyRateLimiter>();
         services.AddScoped<IWebhookDispatcher, WebhookDispatcher>();
 
         // URL blocklist (reads from AbuseOptions.BlockedHosts at startup)

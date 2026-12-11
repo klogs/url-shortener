@@ -20,6 +20,9 @@ internal sealed class ApiKeyConfiguration : IEntityTypeConfiguration<ApiKey>
         builder.Property(k => k.IsRevoked).HasColumnName("is_revoked");
         builder.Property(k => k.LastUsedAtUtc).HasColumnName("last_used_at_utc");
         builder.Property(k => k.CreatedAtUtc).HasColumnName("created_at_utc");
+        builder.Property(k => k.AllowedIps).HasColumnName("allowed_ips").HasMaxLength(4000);
+        builder.Property(k => k.RequestsPerMinute).HasColumnName("requests_per_minute");
+        builder.Property(k => k.RequestsPerDay).HasColumnName("requests_per_day");
 
         builder.HasIndex(k => k.KeyPrefix).HasDatabaseName("ix_api_keys_prefix");
         builder.HasIndex(k => k.TenantId).HasDatabaseName("ix_api_keys_tenant_id");

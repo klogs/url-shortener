@@ -8,4 +8,7 @@ public sealed record CreateApiKeyResult(
     string RawKey,
     IReadOnlyList<string> Scopes,
     DateTimeOffset? ExpiresAt,
-    DateTimeOffset CreatedAtUtc);
+    DateTimeOffset CreatedAtUtc,
+    IReadOnlyList<string> AllowedIps,
+    int? RequestsPerMinute,
+    int? RequestsPerDay);

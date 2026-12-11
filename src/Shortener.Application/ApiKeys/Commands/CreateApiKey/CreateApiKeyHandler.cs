@@ -35,6 +35,8 @@ public sealed class CreateApiKeyHandler(IApiKeyRepository apiKeys, TimeProvider 
             cmd.ExpiresAt,
             time.GetUtcNow());
 
+        apiKey.SetRestrictions(cmd.AllowedIps, cmd.RequestsPerMinute, cmd.RequestsPerDay);
+
         await apiKeys.InsertAsync(apiKey, ct);
 
         return new CreateApiKeyResult(
@@ -44,6 +46,9 @@ public sealed class CreateApiKeyHandler(IApiKeyRepository apiKeys, TimeProvider 
             rawKey,
             cmd.Scopes,
             apiKey.ExpiresAt,
-            apiKey.CreatedAtUtc);
+            apiKey.CreatedAtUtc,
+            apiKey.GetAllowedIps(),
+            apiKey.RequestsPerMinute,
+            apiKey.RequestsPerDay);
     }
 }

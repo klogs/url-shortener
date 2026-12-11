@@ -24,4 +24,10 @@ public sealed class AuthOptions
 
     /// <summary><c>aud</c> of web-minted social tokens.</summary>
     public string SocialTokenAudience { get; init; } = "shortener-api";
+
+    /// <summary>Claim type that carries the user's roles in IdP access tokens.</summary>
+    public string RoleClaimType { get; init; } = "role";
+
+    /// <summary>Role value (case-insensitive) that grants access to the admin area and admin API.</summary>
+    public string AdminRole { get; init; } = "admin";
 }
