@@ -8,6 +8,7 @@ using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 using QRCoder;
 using RabbitMQ.Client;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.RateLimiting;
@@ -389,45 +390,64 @@ app.MapPost("/api/v1/public/links", async (
     IOptions<ShortenerOptions> shortenerOptions,
     CancellationToken ct) =>
 {
+    // The default authentication scheme validates bearer tokens only. An API key has to be
+    // authenticated here explicitly, otherwise the call is treated as anonymous: the domain is
+    // then looked up by the request's Host and the body's domainId is ignored.
+    if (ctx.Request.Headers.ContainsKey(ApiKeyAuthenticationOptions.HeaderName))
+    {
+        var apiKeyResult = await ctx.AuthenticateAsync(ApiKeyAuthenticationOptions.SchemeName);
+        if (!apiKeyResult.Succeeded)
+        {
+            // Writes the 401, or the 403 / 429 the key's IP and rate-limit rules produced.
+            await ctx.ChallengeAsync(ApiKeyAuthenticationOptions.SchemeName);
+            return Results.Empty;
+        }
+
+        if (!ApiKeyScopePolicy.IsAllowed(apiKeyResult.Principal, ApiKeyScopes.LinksWrite))
+        {
+            return Results.Problem(
+                $"This API key lacks the '{ApiKeyScopes.LinksWrite}' scope.",
+                statusCode: StatusCodes.Status403Forbidden,
+                extensions: new Dictionary<string, object?> { ["code"] = "api_key_scope_missing" });
+        }
+
+        user = apiKeyResult.Principal;
+        ctx.User = user;
+    }
+
     TenantDomain? domain = null;
     Guid? ownerTenantId = null;
 
-    if (ctx.User?.Identity?.IsAuthenticated == false)
+    if (user.Identity?.IsAuthenticated != true)
     {
+        // Anonymous: the domain the request was sent to, else the shared platform domain.
+        // A domainId may only name one of those two: an anonymous caller owns no domains.
         var normalizedHost = TenantDomain.NormalizeHost(ctx.Request.Host.Value ?? string.Empty);
+        var hostDomain = await domainRepository.GetByNormalizedHostAsync(normalizedHost, ct);
+        if (hostDomain?.Status != Shortener.Domain.Enums.DomainStatus.Active)
+        {
+            hostDomain = null;
+        }
 
-        domain = await domainRepository.GetByNormalizedHostAsync(normalizedHost, ct);
+        var platformDomain = await GetPlatformDomainAsync(domainRepository, shortenerOptions.Value, ct);
+        domain = request.DomainId is { } requestedId
+            ? hostDomain?.Id == requestedId ? hostDomain
+              : platformDomain?.Id == requestedId ? platformDomain
+              : null
+            : hostDomain ?? platformDomain;
     }
     else
     {
         var tenantId = ResolveTenantId(user);
-
-        // 1. Explicit domainId in request body
-        if (request.DomainId.HasValue)
+        if (tenantId is null)
         {
-            domain = await domainRepository.GetActiveByIdAsync(request.DomainId.Value, tenantId ?? Guid.NewGuid(), ct);
+            return Results.Forbid();
         }
 
-        // 2. Authenticated caller (API key or JWT) → use tenant's default domain
-        if (domain is null)
-        {
-            if (tenantId is not null)
-            {
-                domain = await domainRepository.GetDefaultForTenantAsync(tenantId.Value, ct);
-            }
-        }
+        domain = await ResolveLinkDomainAsync(domainRepository, shortenerOptions.Value, tenantId.Value, request.DomainId, ct);
 
-        // 3. Tenant without a domain of its own (e.g. a Google / GitHub personal tenant)
-        //    → the shared platform domain, with the link owned by the caller's tenant.
-        if (domain is null && tenantId is not null)
-        {
-            var platformHost = shortenerOptions.Value.DefaultDomain;
-            if (!string.IsNullOrWhiteSpace(platformHost))
-            {
-                domain = await domainRepository.GetByNormalizedHostAsync(TenantDomain.NormalizeHost(platformHost), ct);
-                ownerTenantId = domain is null ? null : tenantId;
-            }
-        }
+        // A signed-in caller's link always belongs to their own tenant.
+        ownerTenantId = domain is null ? null : tenantId;
     }
 
     if (domain is null)
@@ -439,7 +459,7 @@ app.MapPost("/api/v1/public/links", async (
     CreateLinkCommand command;
     if (ownerTenantId is not null)
     {
-        var userId = ResolveUserId(user);
+        var userId = ResolveActorId(user);
         if (userId is null)
         {
             return Results.Forbid();
@@ -845,22 +865,32 @@ app.MapPost("/api/v1/links/bulk", async (
     BulkCreateRequest request,
     ClaimsPrincipal user,
     BulkCreateLinksHandler handler,
+    IDomainRepository domainRepository,
+    IOptions<ShortenerOptions> shortenerOptions,
     CancellationToken ct) =>
 {
     var tenantId = ResolveTenantId(user);
-    var userId = ResolveUserId(user);
+    // API keys carry no user ("sub"); the key itself is recorded as the creator.
+    var userId = ResolveActorId(user);
     if (tenantId is null || userId is null)
     {
         return Results.Forbid();
     }
 
-    var items = request.Links
+    var domain = await ResolveLinkDomainAsync(
+        domainRepository, shortenerOptions.Value, tenantId.Value, request.DomainId, ct);
+    if (domain is null)
+    {
+        return Results.Problem("Domain not found.", statusCode: StatusCodes.Status404NotFound);
+    }
+
+    var items = (request.Links ?? [])
         .Select(l => new BulkLinkItem(l.DestinationUrl, l.Alias, l.ExpiresAt))
         .ToList();
 
     try
     {
-        var command = new BulkCreateLinksCommand(tenantId.Value, request.DomainId, userId.Value, items);
+        var command = new BulkCreateLinksCommand(tenantId.Value, domain.Id, userId.Value, items);
         var result = await handler.HandleAsync(command, ct);
         return Results.Ok(result);
     }
@@ -1489,6 +1519,46 @@ static Guid? ResolveUserId(ClaimsPrincipal user)
 {
     var sub = user.FindFirstValue("sub") ?? user.FindFirstValue(ClaimTypes.NameIdentifier);
     return Guid.TryParse(sub, out var id) ? id : null;
+}
+
+// The principal recorded as a link's creator: the signed-in user, or the API key when there is none.
+static Guid? ResolveActorId(ClaimsPrincipal user)
+    => ResolveUserId(user)
+       ?? (Guid.TryParse(user.FindFirstValue("api_key_id"), out var keyId) ? keyId : null);
+
+// The domain a tenant's new link goes on. With a domainId: that domain, if it is one of the
+// tenant's active domains or the shared platform domain; an unknown id gives null, never a
+// silent fallback. Without one: the tenant's default domain, else the shared platform domain
+// (e.g. a Google / GitHub personal tenant has no domain of its own).
+static async Task<TenantDomain?> ResolveLinkDomainAsync(
+    IDomainRepository domains, ShortenerOptions options, Guid tenantId, Guid? domainId, CancellationToken ct)
+{
+    if (domainId is { } id)
+    {
+        if (await domains.GetActiveByIdAsync(id, tenantId, ct) is { } own)
+        {
+            return own;
+        }
+
+        var platform = await GetPlatformDomainAsync(domains, options, ct);
+        return platform?.Id == id ? platform : null;
+    }
+
+    var tenantDefault = await domains.GetDefaultForTenantAsync(tenantId, ct);
+    return tenantDefault ?? await GetPlatformDomainAsync(domains, options, ct);
+}
+
+// The shared platform domain (App:DefaultDomain), when configured and active.
+static async Task<TenantDomain?> GetPlatformDomainAsync(
+    IDomainRepository domains, ShortenerOptions options, CancellationToken ct)
+{
+    if (string.IsNullOrWhiteSpace(options.DefaultDomain))
+    {
+        return null;
+    }
+
+    var platform = await domains.GetByNormalizedHostAsync(TenantDomain.NormalizeHost(options.DefaultDomain), ct);
+    return platform?.Status == Shortener.Domain.Enums.DomainStatus.Active ? platform : null;
 }
 
 // Marker for integration tests
