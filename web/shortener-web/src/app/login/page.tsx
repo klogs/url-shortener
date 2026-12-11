@@ -1,4 +1,5 @@
 import { LoginBrand } from "@/components/LoginBrand";
+import { KlogsMark } from "@/components/KlogsMark";
 import { enabledSocialProviders } from "@/auth";
 import type { SocialProvider } from "@/lib/socialToken";
 
@@ -61,10 +62,21 @@ export default async function LoginPage({ searchParams }: Props) {
 
         <a
           href={klogsHref}
-          className="block w-full rounded-lg bg-brand-600 hover:bg-brand-500 px-4 py-2.5 text-center text-sm
-            font-semibold text-white transition-colors"
+          className="group relative flex w-full items-center justify-center gap-2 overflow-hidden rounded-lg
+            bg-linear-to-r from-[#0a3fd6] via-brand-600 to-brand-500 px-4 py-2.5 text-sm font-semibold
+            text-white shadow-sm shadow-brand-600/30 ring-1 ring-inset ring-white/10
+            transition-[filter,box-shadow] hover:brightness-110 hover:shadow-md hover:shadow-brand-600/40"
         >
-          Continue with Klogs
+          {/* Cyan glow taken from the logo's accent colour */}
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-6 top-1/2 h-16 w-24 -translate-y-1/2 rounded-full
+              bg-brand-300/35 blur-2xl transition-opacity group-hover:opacity-80"
+          />
+          <span className="relative flex h-6 w-6 items-center justify-center rounded-md bg-white shadow-sm">
+            <KlogsMark size={15} />
+          </span>
+          <span className="relative">Continue with Klogs</span>
         </a>
 
         {socialProviders.length > 0 && (

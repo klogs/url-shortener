@@ -8,7 +8,8 @@ using Shortener.Infrastructure.Persistence;
 
 #nullable disable
 
-namespace Shortener.Migrator.Migrations;
+namespace Shortener.Migrator.Migrations
+{
     [DbContext(typeof(ShortenerDbContext))]
     partial class ShortenerDbContextModelSnapshot : ModelSnapshot
     {
@@ -80,6 +81,11 @@ namespace Shortener.Migrator.Migrations;
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("AllowedIps")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)")
+                        .HasColumnName("allowed_ips");
+
                     b.Property<DateTimeOffset>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at_utc");
@@ -113,6 +119,14 @@ namespace Shortener.Migrator.Migrations;
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("name");
+
+                    b.Property<int?>("RequestsPerDay")
+                        .HasColumnType("integer")
+                        .HasColumnName("requests_per_day");
+
+                    b.Property<int?>("RequestsPerMinute")
+                        .HasColumnType("integer")
+                        .HasColumnName("requests_per_minute");
 
                     b.Property<string>("Scopes")
                         .IsRequired()
@@ -362,6 +376,7 @@ namespace Shortener.Migrator.Migrations;
                         .HasColumnName("name");
 
                     b.Property<int>("Plan")
+                        .ValueGeneratedOnAdd()
                         .HasColumnType("integer")
                         .HasDefaultValue(0)
                         .HasColumnName("plan");
@@ -598,4 +613,4 @@ namespace Shortener.Migrator.Migrations;
 #pragma warning restore 612, 618
         }
     }
-
+}

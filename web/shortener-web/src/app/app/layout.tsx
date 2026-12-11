@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { UserMenu } from "@/components/UserMenu";
 import { SidebarBrand } from "@/components/SidebarBrand";
+import { AdminNavLink } from "@/components/AdminNavLink";
 
 export const metadata: Metadata = {
   title: "klo.gs — Dashboard",
@@ -19,8 +20,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           <NavLink href="/app">Overview</NavLink>
           <NavLink href="/app/links">Links</NavLink>
           <NavLink href="/app/domains">Domains</NavLink>
+          <NavLink href="/app/api-keys">API keys</NavLink>
           <NavLink href="/app/usage">Usage</NavLink>
-          <NavLink href="/app/admin">Admin</NavLink>
+          <AdminNavLink />
         </div>
         <div className="px-3 py-4 border-t border-edge space-y-0.5">
           <NavLink href="/">← Home</NavLink>

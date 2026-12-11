@@ -9,6 +9,7 @@ using OpenTelemetry.Trace;
 using QRCoder;
 using RabbitMQ.Client;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
 using Shortener.Api.Auth;
@@ -22,6 +23,7 @@ using Shortener.Api.Endpoints.Webhooks;
 using Shortener.Application.Abuse.Commands.CreateAbuseReport;
 using Shortener.Application.ApiKeys.Commands.CreateApiKey;
 using Shortener.Application.ApiKeys.Commands.RevokeApiKey;
+using Shortener.Application.ApiKeys.Commands.UpdateApiKey;
 using Shortener.Application.ApiKeys.Queries.ListApiKeys;
 using Shortener.Application.Domains.Commands.AddDomain;
 using Shortener.Application.Domains.Commands.RemoveDomain;
@@ -138,6 +140,7 @@ builder.Services.AddScoped<SetDefaultDomainHandler>();
 builder.Services.AddScoped<CreateApiKeyHandler>();
 builder.Services.AddScoped<ListApiKeysHandler>();
 builder.Services.AddScoped<RevokeApiKeyHandler>();
+builder.Services.AddScoped<UpdateApiKeyHandler>();
 
 // Variant (A/B) handlers
 builder.Services.AddScoped<CreateVariantHandler>();
@@ -229,11 +232,16 @@ builder.Services.AddAuthorization(opts =>
               .RequireAuthenticatedUser());
     //.RequireClaim("scope", "links:write"));
 
-    // Anyone can sign in with Google / GitHub, so those users are never admins.
+    // Admins carry the admin role from the Klogs IdP. Anyone can sign in with Google / GitHub,
+    // so those users are never admins even if their token somehow had a role claim.
+    var roleClaimType = authOptions?.RoleClaimType ?? "role";
+    var adminRole = authOptions?.AdminRole ?? "admin";
     opts.AddPolicy("Admin", policy =>
         policy.RequireAuthenticatedUser()
-              .RequireAssertion(ctx => !SocialAuthentication.IsSocial(ctx.User)));
-    //.RequireClaim("role", "admin"));
+              .RequireAssertion(ctx =>
+                  !SocialAuthentication.IsSocial(ctx.User)
+                  && ctx.User.FindAll(roleClaimType)
+                      .Any(c => string.Equals(c.Value, adminRole, StringComparison.OrdinalIgnoreCase))));
 });
 
 // Rate limiting
@@ -726,13 +734,47 @@ apiKeys.MapPost("/", async (
 
     try
     {
-        var command = new CreateApiKeyCommand(tenantId.Value, request.Name, request.Scopes, request.ExpiresAt);
+        // Request limits are admin-controlled; tenants can only restrict by IP.
+        var command = new CreateApiKeyCommand(
+            tenantId.Value, request.Name, request.Scopes, request.ExpiresAt, request.AllowedIps);
         var result = await handler.HandleAsync(command, ct);
         return Results.Created($"/api/v1/api-keys/{result.Id}", result);
     }
     catch (ArgumentException ex)
     {
         return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
+    }
+});
+
+apiKeys.MapPut("/{id:guid}", async (
+    Guid id,
+    UpdateApiKeyRequest request,
+    ClaimsPrincipal user,
+    UpdateApiKeyHandler handler,
+    CancellationToken ct) =>
+{
+    var tenantId = ResolveTenantId(user);
+    if (tenantId is null)
+    {
+        return Results.Forbid();
+    }
+
+    try
+    {
+        var command = new UpdateApiKeyCommand(
+            id, tenantId.Value, request.Name, request.Scopes, request.ExpiresAt,
+            request.AllowedIps, request.RequestsPerMinute, request.RequestsPerDay,
+            CanChangeRateLimits: false);
+        var result = await handler.HandleAsync(command, ct);
+        return Results.Ok(result);
+    }
+    catch (ArgumentException ex)
+    {
+        return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
+    }
+    catch (InvalidOperationException)
+    {
+        return Results.NotFound();
     }
 });
 
@@ -1184,6 +1226,17 @@ app.MapDelete("/api/v1/gdpr/my-data", async (
 
 // ── Billing: tenant usage + plan management ──────────────────────────────────
 
+// ── Authenticated: current user capabilities ─────────────────────────────────
+// Lets the UI decide what to show (e.g. the Admin menu) from the same policies the API enforces.
+
+app.MapGet("/api/v1/me", async (
+    ClaimsPrincipal user,
+    IAuthorizationService authorization) =>
+{
+    var isAdmin = (await authorization.AuthorizeAsync(user, "Admin")).Succeeded;
+    return Results.Ok(new { IsAdmin = isAdmin });
+}).RequireAuthorization();
+
 app.MapGet("/api/v1/tenants/me/usage", async (
     ClaimsPrincipal user,
     GetTenantUsageHandler handler,
@@ -1249,6 +1302,94 @@ app.MapGet("/api/v1/admin/tenants/{id:guid}", async (
         return Results.Problem(ex.Message, statusCode: StatusCodes.Status404NotFound);
     }
 }).RequireAuthorization("Admin");
+
+// ── Admin: tenant API key management ─────────────────────────────────────────
+
+var adminApiKeys = app.MapGroup("/api/v1/admin/tenants/{tenantId:guid}/api-keys")
+    .RequireAuthorization("Admin");
+
+adminApiKeys.MapGet("/", async (
+    Guid tenantId,
+    ITenantRepository tenants,
+    ListApiKeysHandler handler,
+    CancellationToken ct) =>
+{
+    if (await tenants.GetByIdAsync(tenantId, ct) is null)
+    {
+        return Results.Problem("Tenant not found.", statusCode: StatusCodes.Status404NotFound);
+    }
+
+    var result = await handler.HandleAsync(new ListApiKeysQuery(tenantId), ct);
+    return Results.Ok(result);
+});
+
+adminApiKeys.MapPost("/", async (
+    Guid tenantId,
+    CreateApiKeyRequest request,
+    ITenantRepository tenants,
+    CreateApiKeyHandler handler,
+    CancellationToken ct) =>
+{
+    if (await tenants.GetByIdAsync(tenantId, ct) is null)
+    {
+        return Results.Problem("Tenant not found.", statusCode: StatusCodes.Status404NotFound);
+    }
+
+    try
+    {
+        var command = new CreateApiKeyCommand(
+            tenantId, request.Name, request.Scopes, request.ExpiresAt,
+            request.AllowedIps, request.RequestsPerMinute, request.RequestsPerDay);
+        var result = await handler.HandleAsync(command, ct);
+        return Results.Created($"/api/v1/admin/tenants/{tenantId}/api-keys/{result.Id}", result);
+    }
+    catch (ArgumentException ex)
+    {
+        return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
+    }
+});
+
+adminApiKeys.MapPut("/{id:guid}", async (
+    Guid tenantId,
+    Guid id,
+    UpdateApiKeyRequest request,
+    UpdateApiKeyHandler handler,
+    CancellationToken ct) =>
+{
+    try
+    {
+        var command = new UpdateApiKeyCommand(
+            id, tenantId, request.Name, request.Scopes, request.ExpiresAt,
+            request.AllowedIps, request.RequestsPerMinute, request.RequestsPerDay);
+        var result = await handler.HandleAsync(command, ct);
+        return Results.Ok(result);
+    }
+    catch (ArgumentException ex)
+    {
+        return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
+    }
+    catch (InvalidOperationException ex)
+    {
+        return Results.Problem(ex.Message, statusCode: StatusCodes.Status404NotFound);
+    }
+});
+
+adminApiKeys.MapDelete("/{id:guid}", async (
+    Guid tenantId,
+    Guid id,
+    RevokeApiKeyHandler handler,
+    CancellationToken ct) =>
+{
+    try
+    {
+        await handler.HandleAsync(new RevokeApiKeyCommand(id, tenantId), ct);
+        return Results.NoContent();
+    }
+    catch (InvalidOperationException ex)
+    {
+        return Results.Problem(ex.Message, statusCode: StatusCodes.Status404NotFound);
+    }
+});
 
 // ── Public: abuse report ──────────────────────────────────────────────────────
 

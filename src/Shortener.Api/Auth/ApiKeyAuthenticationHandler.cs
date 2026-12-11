@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
@@ -17,9 +18,14 @@ internal sealed class ApiKeyAuthenticationHandler(
     IOptionsMonitor<ApiKeyAuthenticationOptions> options,
     ILoggerFactory logger,
     UrlEncoder encoder,
-    IApiKeyAuthenticator authenticator)
+    IApiKeyAuthenticator authenticator,
+    IApiKeyRateLimiter rateLimiter)
     : AuthenticationHandler<ApiKeyAuthenticationOptions>(options, logger, encoder)
 {
+    private const string RejectionItemKey = "ApiKeyRejection";
+
+    private sealed record Rejection(int StatusCode, string Code, string Detail, TimeSpan? RetryAfter);
+
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
         if (!Request.Headers.TryGetValue(ApiKeyAuthenticationOptions.HeaderName, out var headerValues))
@@ -39,6 +45,29 @@ internal sealed class ApiKeyAuthenticationHandler(
             return AuthenticateResult.Fail("Invalid or expired API key.");
         }
 
+        if (!apiKey.IsIpAllowed(Context.Connection.RemoteIpAddress))
+        {
+            return Reject(new Rejection(
+                StatusCodes.Status403Forbidden,
+                "api_key_ip_not_allowed",
+                "This API key is not allowed from the calling IP address.",
+                null));
+        }
+
+        var limit = await rateLimiter.TryAcquireAsync(
+            apiKey.Id, apiKey.RequestsPerMinute, apiKey.RequestsPerDay, Context.RequestAborted);
+        if (!limit.IsAllowed)
+        {
+            var daily = limit.Outcome == ApiKeyRateLimitOutcome.DailyLimitExceeded;
+            return Reject(new Rejection(
+                StatusCodes.Status429TooManyRequests,
+                daily ? "api_key_daily_limit_exceeded" : "api_key_rate_limit_exceeded",
+                daily ? "The API key's daily request quota is exhausted." : "The API key's per-minute request limit was exceeded.",
+                limit.RetryAfter));
+        }
+
+        await authenticator.RecordUsageAsync(apiKey, Context.RequestAborted);
+
         var claims = new List<Claim>
         {
             new("tid", apiKey.TenantId.ToString()),
@@ -55,5 +84,31 @@ internal sealed class ApiKeyAuthenticationHandler(
         var ticket = new AuthenticationTicket(principal, Scheme.Name);
 
         return AuthenticateResult.Success(ticket);
+    }
+
+    private AuthenticateResult Reject(Rejection rejection)
+    {
+        Context.Items[RejectionItemKey] = rejection;
+        return AuthenticateResult.Fail(rejection.Detail);
+    }
+
+    protected override async Task HandleChallengeAsync(AuthenticationProperties properties)
+    {
+        if (Context.Items.TryGetValue(RejectionItemKey, out var value) && value is Rejection rejection)
+        {
+            if (rejection.RetryAfter is { } retryAfter)
+            {
+                Response.Headers.RetryAfter = Math.Ceiling(retryAfter.TotalSeconds).ToString(CultureInfo.InvariantCulture);
+            }
+
+            await Results.Problem(
+                detail: rejection.Detail,
+                statusCode: rejection.StatusCode,
+                extensions: new Dictionary<string, object?> { ["code"] = rejection.Code })
+                .ExecuteAsync(Context);
+            return;
+        }
+
+        await base.HandleChallengeAsync(properties);
     }
 }
