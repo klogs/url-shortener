@@ -52,7 +52,8 @@ public sealed class CreateLinkHandler(
             throw new InvalidOperationException("This destination URL is not permitted.");
         }
 
-        var domain = await domains.GetByIdAsync(cmd.DomainId, cmd.TenantId, ct)
+        // Only an active domain serves redirects: pending or disabled ones would create dead links.
+        var domain = await domains.GetActiveByIdAsync(cmd.DomainId, cmd.TenantId, ct)
             ?? await GetPlatformDomainAsync(cmd.DomainId, ct)
             ?? throw new InvalidOperationException($"Domain {cmd.DomainId} not found for tenant.");
 
@@ -117,7 +118,7 @@ public sealed class CreateLinkHandler(
         }
 
         var platform = await domains.GetByNormalizedHostAsync(TenantDomain.NormalizeHost(platformHost), ct);
-        return platform?.Id == domainId ? platform : null;
+        return platform?.Id == domainId && platform.Status == DomainStatus.Active ? platform : null;
     }
 
     private static void ValidateDestinationUrl(string url)

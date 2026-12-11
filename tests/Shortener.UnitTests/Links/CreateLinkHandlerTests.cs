@@ -119,6 +119,20 @@ public sealed class CreateLinkHandlerTests
         Assert.Contains(DefaultHost, result.ShortUrl);
     }
 
+    [Fact]
+    public async Task HandleAsync_PendingDomain_Throws()
+    {
+        var domainRepo = new FakeDomainRepository();
+        var pending = TenantDomain.Create(TenantId, "pending.example.com", isDefault: false, DateTimeOffset.UtcNow);
+        domainRepo.Seed(pending);
+
+        var handler = CreateHandler(domains: domainRepo);
+        var cmd = new CreateLinkCommand(TenantId, pending.Id,
+            "https://destination.example.com", null, null, true, null, null, null);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => handler.HandleAsync(cmd));
+    }
+
     private sealed class ConstantCodeGenerator(string code) : IShortCodeGenerator
     {
         public string Generate() => code;

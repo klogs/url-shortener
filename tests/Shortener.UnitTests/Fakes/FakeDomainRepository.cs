@@ -1,5 +1,6 @@
 using Shortener.Application.Interfaces;
 using Shortener.Domain.Entities;
+using Shortener.Domain.Enums;
 
 namespace Shortener.UnitTests.Fakes;
 
@@ -33,7 +34,8 @@ internal sealed class FakeDomainRepository : IDomainRepository
     public Task UpdateAsync(TenantDomain domain, CancellationToken ct) => Task.CompletedTask;
 
     public Task<TenantDomain?> GetActiveByIdAsync(Guid id, Guid tenantId, CancellationToken ct)
-        => Task.FromResult(_store.FirstOrDefault(d => d.Id == id && d.TenantId == tenantId));
+        => Task.FromResult(_store.FirstOrDefault(
+            d => d.Id == id && d.TenantId == tenantId && d.Status == DomainStatus.Active));
 
     public Task SetDefaultAsync(Guid domainId, Guid tenantId, CancellationToken ct)
     {

@@ -3,7 +3,7 @@ namespace Shortener.Domain.ValueObjects;
 /// <summary>Scopes an API key can be granted; each one unlocks a group of endpoints.</summary>
 public static class ApiKeyScopes
 {
-    /// <summary>Bulk link creation (<c>POST /api/v1/links/bulk</c>).</summary>
+    /// <summary>Link creation (<c>POST /api/v1/links/bulk</c> and <c>POST /api/v1/public/links</c>).</summary>
     public const string LinksWrite = "links:write";
 
     /// <summary>Webhook management (<c>/api/v1/webhooks</c>).</summary>
