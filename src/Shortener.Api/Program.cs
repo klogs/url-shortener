@@ -59,6 +59,8 @@ using Shortener.Domain.Entities;
 using Serilog;
 using Serilog.Events;
 using Shortener.Api.Middleware;
+using Shortener.Api.OpenApi;
+using Shortener.Application.Tenants;
 using Shortener.Infrastructure;
 
 Log.Logger = new LoggerConfiguration()
@@ -179,28 +181,46 @@ builder.Services.AddScoped<ListWebhooksHandler>();
 builder.Services.AddScoped<UpdateWebhookHandler>();
 builder.Services.AddScoped<DeleteWebhookHandler>();
 
-// Authentication: JWT bearer (primary) + API key (secondary)
+// Authentication: JWT bearer from the Klogs IdP (primary) + API key (secondary)
+// + web-minted social tokens for Google / GitHub users (optional, see SocialAuthentication).
 var authOptions = builder.Configuration.GetSection(AuthOptions.SectionName).Get<AuthOptions>();
-if (authOptions is not null && !string.IsNullOrWhiteSpace(authOptions.Authority))
+var idpConfigured = authOptions is not null && !string.IsNullOrWhiteSpace(authOptions.Authority);
+var socialEnabled = SocialAuthentication.IsEnabled(authOptions);
+
+var authBuilder = socialEnabled
+    // Both kinds of bearer token arrive in the same header; route each to its own validator.
+    ? builder.Services.AddAuthentication(SocialAuthentication.SelectorSchemeName)
+        .AddPolicyScheme(SocialAuthentication.SelectorSchemeName, "Bearer token", opts =>
+            opts.ForwardDefaultSelector = ctx => SocialAuthentication.SelectScheme(
+                ctx,
+                authOptions!.SocialTokenIssuer,
+                idpConfigured ? JwtBearerDefaults.AuthenticationScheme : SocialAuthentication.SchemeName))
+    : idpConfigured
+        ? builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+        // Auth not configured — allow anonymous for local dev
+        : builder.Services.AddAuthentication();
+
+if (idpConfigured)
 {
-    builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-        .AddJwtBearer(opts =>
-        {
-            opts.Authority = authOptions.Authority;
-            opts.MapInboundClaims = false;
-            // sandbox-idp issues tokens without an aud claim; issuer validation is sufficient.
-            opts.TokenValidationParameters.ValidateAudience = false;
-        })
-        .AddScheme<ApiKeyAuthenticationOptions, ApiKeyAuthenticationHandler>(
-            ApiKeyAuthenticationOptions.SchemeName, _ => { });
+    authBuilder.AddJwtBearer(opts =>
+    {
+        opts.Authority = authOptions!.Authority;
+        opts.MapInboundClaims = false;
+        // sandbox-idp issues tokens without an aud claim; issuer validation is sufficient.
+        opts.TokenValidationParameters.ValidateAudience = false;
+    });
 }
-else
+
+if (socialEnabled)
 {
-    // Auth not configured — allow anonymous for local dev
-    builder.Services.AddAuthentication()
-        .AddScheme<ApiKeyAuthenticationOptions, ApiKeyAuthenticationHandler>(
-            ApiKeyAuthenticationOptions.SchemeName, _ => { });
+    authBuilder.AddSocialJwtBearer(authOptions!);
 }
+
+authBuilder.AddScheme<ApiKeyAuthenticationOptions, ApiKeyAuthenticationHandler>(
+    ApiKeyAuthenticationOptions.SchemeName, _ => { });
+
+builder.Services.AddMemoryCache();
+builder.Services.AddScoped<EnsurePersonalTenantHandler>();
 
 builder.Services.AddAuthorization(opts =>
 {
@@ -209,8 +229,10 @@ builder.Services.AddAuthorization(opts =>
               .RequireAuthenticatedUser());
     //.RequireClaim("scope", "links:write"));
 
+    // Anyone can sign in with Google / GitHub, so those users are never admins.
     opts.AddPolicy("Admin", policy =>
-        policy.RequireAuthenticatedUser());
+        policy.RequireAuthenticatedUser()
+              .RequireAssertion(ctx => !SocialAuthentication.IsSocial(ctx.User)));
     //.RequireClaim("role", "admin"));
 });
 
@@ -294,6 +316,12 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
     options.KnownProxies.Clear();
 });
 
+var openApiEnabled = OpenApiSetup.IsEnabled(builder.Configuration);
+if (openApiEnabled)
+{
+    builder.Services.AddShortenerOpenApi();
+}
+
 var app = builder.Build();
 
 app.UseForwardedHeaders();
@@ -311,6 +339,7 @@ app.UseSerilogRequestLogging(opts =>
             : LogEventLevel.Error;
 });
 app.UseAuthentication();
+app.UseMiddleware<SocialTenantProvisioningMiddleware>();
 app.UseAuthorization();
 app.UseRateLimiter();
 
@@ -322,6 +351,12 @@ app.MapHealthChecks("/health/ready", new HealthCheckOptions
 });
 app.MapPrometheusScrapingEndpoint("/metrics");
 
+// ── Developer docs: OpenAPI document + Scalar reference ──────────────────────
+if (openApiEnabled)
+{
+    app.MapShortenerOpenApi();
+}
+
 // ── Public: anonymous link creation ──────────────────────────────────────────
 
 app.MapPost("/api/v1/public/links", async (
@@ -330,9 +365,11 @@ app.MapPost("/api/v1/public/links", async (
     ClaimsPrincipal user,
     CreateLinkHandler handler,
     IDomainRepository domainRepository,
+    IOptions<ShortenerOptions> shortenerOptions,
     CancellationToken ct) =>
 {
     TenantDomain? domain = null;
+    Guid? ownerTenantId = null;
 
     if (ctx.User?.Identity?.IsAuthenticated == false)
     {
@@ -358,6 +395,18 @@ app.MapPost("/api/v1/public/links", async (
                 domain = await domainRepository.GetDefaultForTenantAsync(tenantId.Value, ct);
             }
         }
+
+        // 3. Tenant without a domain of its own (e.g. a Google / GitHub personal tenant)
+        //    → the shared platform domain, with the link owned by the caller's tenant.
+        if (domain is null && tenantId is not null)
+        {
+            var platformHost = shortenerOptions.Value.DefaultDomain;
+            if (!string.IsNullOrWhiteSpace(platformHost))
+            {
+                domain = await domainRepository.GetByNormalizedHostAsync(TenantDomain.NormalizeHost(platformHost), ct);
+                ownerTenantId = domain is null ? null : tenantId;
+            }
+        }
     }
 
     if (domain is null)
@@ -366,16 +415,40 @@ app.MapPost("/api/v1/public/links", async (
     }
 
     var clientIp = ctx.Connection.RemoteIpAddress?.ToString();
-    var command = new CreateLinkCommand(
-        TenantId: domain.TenantId,
-        DomainId: domain.Id,
-        DestinationUrl: request.DestinationUrl,
-        Alias: null,
-        ExpiresAt: null,
-        IsAnonymous: true,
-        CreatedBy: null,
-        CaptchaToken: request.CaptchaToken,
-        ClientIp: clientIp);
+    CreateLinkCommand command;
+    if (ownerTenantId is not null)
+    {
+        var userId = ResolveUserId(user);
+        if (userId is null)
+        {
+            return Results.Forbid();
+        }
+
+        // A signed-in user's own link: no expiry, counts against their plan's quota.
+        command = new CreateLinkCommand(
+            TenantId: ownerTenantId.Value,
+            DomainId: domain.Id,
+            DestinationUrl: request.DestinationUrl,
+            Alias: null,
+            ExpiresAt: null,
+            IsAnonymous: false,
+            CreatedBy: userId,
+            CaptchaToken: null,
+            ClientIp: clientIp);
+    }
+    else
+    {
+        command = new CreateLinkCommand(
+            TenantId: domain.TenantId,
+            DomainId: domain.Id,
+            DestinationUrl: request.DestinationUrl,
+            Alias: null,
+            ExpiresAt: null,
+            IsAnonymous: true,
+            CreatedBy: null,
+            CaptchaToken: request.CaptchaToken,
+            ClientIp: clientIp);
+    }
 
     try
     {

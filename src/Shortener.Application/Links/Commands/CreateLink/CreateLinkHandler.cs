@@ -53,6 +53,7 @@ public sealed class CreateLinkHandler(
         }
 
         var domain = await domains.GetByIdAsync(cmd.DomainId, cmd.TenantId, ct)
+            ?? await GetPlatformDomainAsync(cmd.DomainId, ct)
             ?? throw new InvalidOperationException($"Domain {cmd.DomainId} not found for tenant.");
 
         var shortCode = await ResolveShortCodeAsync(cmd, ct);
@@ -101,6 +102,22 @@ public sealed class CreateLinkHandler(
         }
 
         throw new InvalidOperationException("Failed to generate a unique short code. Please retry.");
+    }
+
+    /// <summary>
+    /// The platform's default domain (App:DefaultDomain, e.g. klo.gs) is shared: any tenant may
+    /// create links on it, even though the domain row itself belongs to the default tenant.
+    /// </summary>
+    private async Task<TenantDomain?> GetPlatformDomainAsync(Guid domainId, CancellationToken ct)
+    {
+        var platformHost = shortenerOptions.Value.DefaultDomain;
+        if (string.IsNullOrWhiteSpace(platformHost))
+        {
+            return null;
+        }
+
+        var platform = await domains.GetByNormalizedHostAsync(TenantDomain.NormalizeHost(platformHost), ct);
+        return platform?.Id == domainId ? platform : null;
     }
 
     private static void ValidateDestinationUrl(string url)

@@ -31,7 +31,8 @@ export function SessionGuard() {
     function bounceToLogin() {
       if (redirecting) return;
       redirecting = true;
-      void signIn("klogs", { redirectTo: pathname ?? "/app" });
+      // Go back through the provider the user signed in with (Klogs, Google or GitHub).
+      void signIn(session?.provider ?? "klogs", { redirectTo: pathname ?? "/app" });
     }
 
     // 1. Server-side refresh already failed.
@@ -43,7 +44,7 @@ export function SessionGuard() {
     // 2. A request 401'd — the token is rejected even if the cookie looks fine.
     window.addEventListener(AUTH_UNAUTHORIZED_EVENT, bounceToLogin);
     return () => window.removeEventListener(AUTH_UNAUTHORIZED_EVENT, bounceToLogin);
-  }, [status, sessionError, pathname, isProtected]);
+  }, [status, sessionError, pathname, isProtected, session?.provider]);
 
   return null;
 }

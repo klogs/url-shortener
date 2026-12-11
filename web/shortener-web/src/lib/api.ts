@@ -107,13 +107,21 @@ async function apiFetch(
 
 // ── Public ───────────────────────────────────────────────────────────────────
 
+/**
+ * Shortens a URL. Signed in (pass the session's access token), the link is created for the
+ * user's own tenant; otherwise it is an anonymous, expiring link.
+ */
 export async function createPublicLink(
   destinationUrl: string,
-  captchaToken?: string
+  captchaToken?: string,
+  accessToken?: string
 ): Promise<CreateLinkResult> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (accessToken) headers["Authorization"] = `Bearer ${accessToken}`;
+
   const res = await fetch(`${BASE}/api/v1/public/links`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers,
     body: JSON.stringify({ destinationUrl, captchaToken }),
   });
 
