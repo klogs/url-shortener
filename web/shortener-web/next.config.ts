@@ -11,7 +11,8 @@ const csp = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""} https://challenges.cloudflare.com`,
   `style-src 'self' 'unsafe-inline'`,
-  `img-src 'self' data: blob:`,
+  // Profile pictures of Google / GitHub users (UserMenu).
+  `img-src 'self' data: blob: https://lh3.googleusercontent.com https://avatars.githubusercontent.com`,
   `font-src 'self'`,
   `connect-src 'self' ${idpOrigin}`,
   `frame-src https://challenges.cloudflare.com`,

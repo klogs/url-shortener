@@ -56,6 +56,9 @@ Environment variable names use the `__` separator (e.g. `Database__ConnectionStr
 |---|---|---|
 | `Auth__Authority` | `https://idp.klogs.io` | OIDC authority URL |
 | `Auth__ClientId` | `klogs.web` | Expected audience/client ID |
+| `Auth__SocialTokenSecret` | `…` (≥ 32 bytes) | Enables Google / GitHub users. Same value as the web app's `AUTH_SOCIAL_TOKEN_SECRET` |
+| `Auth__SocialTokenIssuer` | `https://klo.gs` | Must equal the web app's `AUTH_SOCIAL_TOKEN_ISSUER` |
+| `OpenApi__Enabled` | `true` | Serves `/openapi/v1.json` and the Scalar API reference at `/docs` |
 | `Shortener__DefaultHost` | `s.example.com` | Used when host cannot be resolved from request |
 | `Shortener__AnonymousExpirationDays` | `30` | Lifetime of anonymous (CAPTCHA-gated) links |
 | `Captcha__Provider` | `Disabled` / `CloudflareTurnstile` | CAPTCHA backend |
@@ -71,6 +74,30 @@ Environment variable names use the `__` separator (e.g. `Database__ConnectionStr
 | `RabbitMQ__VirtualHost` | `shortener` | RabbitMQ virtual host |
 | `RabbitMQ__Username` | `shortener` | RabbitMQ username |
 | `RabbitMQ__Password` | `…` | RabbitMQ password |
+
+## Google / GitHub sign-in
+
+Optional, next to the OIDC provider. Sign-in happens in the web app (Auth.js). Google and GitHub
+tokens cannot be used against the API, so the web app then mints a short-lived HS256 access token
+for the API, signed with a secret both services share.
+
+1. Create an OAuth app at each provider:
+   - Google Cloud Console → *Credentials* → *OAuth client ID* (Web application),
+     redirect URI `https://<your-domain>/api/auth/callback/google`
+   - GitHub → *Settings* → *Developer settings* → *OAuth Apps*,
+     callback URL `https://<your-domain>/api/auth/callback/github`
+2. Set `AUTH__GOOGLE_ID` / `AUTH__GOOGLE_SECRET` and/or `AUTH__GITHUB_ID` / `AUTH__GITHUB_SECRET`.
+3. Set `AUTH__SOCIAL_TOKEN_SECRET` (e.g. `openssl rand -base64 48`). Docker Compose passes it to
+   both the web app and the API.
+
+A button appears on the login page for each configured provider. How these users are handled:
+
+- Each Google / GitHub account gets its **own personal tenant** (Free plan), created on its first
+  API call. Its id is derived from the provider and account id, so it is stable across sign-ins.
+  The same e-mail signing in with Google and with GitHub gets two separate tenants.
+- They create links on the platform default domain (`App__DefaultDomain`); the links belong to
+  their tenant and count against its plan quota.
+- They are never allowed through the `Admin` policy.
 
 ## Custom domains (Phase 3)
 

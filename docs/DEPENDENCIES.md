@@ -458,6 +458,34 @@ Before approving, confirm all of the following:
 | RevenueOrTeamLimit | No |
 | ApprovedAt | 2026-08-08 |
 
+### Microsoft.AspNetCore.OpenApi `10.0.16`
+
+| Field | Value |
+|---|---|
+| Package | `Microsoft.AspNetCore.OpenApi` |
+| Version | `10.0.16` (pulls `Microsoft.OpenApi` 2.13.0 — no known vulnerabilities) |
+| License | MIT |
+| Repository | https://github.com/dotnet/aspnetcore |
+| Purpose | Generates the OpenAPI document at `/openapi/v1.json` for Shortener.Api |
+| CommercialLicenseRequired | No |
+| LicenseKeyRequired | No |
+| RevenueOrTeamLimit | No |
+| ApprovedAt | 2026-12-11 |
+
+### Scalar.AspNetCore `3.5.0`
+
+| Field | Value |
+|---|---|
+| Package | `Scalar.AspNetCore` |
+| Version | `3.5.0` |
+| License | MIT |
+| Repository | https://github.com/scalar/scalar |
+| Purpose | Interactive developer API reference at `/docs` on Shortener.Api (bundle served locally; telemetry, agent and MCP features disabled) |
+| CommercialLicenseRequired | No |
+| LicenseKeyRequired | No |
+| RevenueOrTeamLimit | No |
+| ApprovedAt | 2026-12-11 |
+
 ---
 
 ## Pending / Under Review

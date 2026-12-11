@@ -1,9 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import { useSession } from "next-auth/react";
 import { createPublicLink, type CreateLinkResult } from "@/lib/api";
 
 export default function ShortenForm() {
+  const { data: session } = useSession();
   const [url, setUrl] = useState("");
   const [result, setResult] = useState<CreateLinkResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -17,7 +19,7 @@ export default function ShortenForm() {
     setLoading(true);
 
     try {
-      const data = await createPublicLink(url.trim());
+      const data = await createPublicLink(url.trim(), undefined, session?.accessToken);
       setResult(data);
       setUrl("");
     } catch (err) {

@@ -36,6 +36,15 @@ internal sealed class TenantRepository(ShortenerDbContext db) : ITenantRepositor
         await db.SaveChangesAsync(ct);
     }
 
+    public Task InsertIfMissingAsync(Tenant tenant, CancellationToken ct)
+        => db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            INSERT INTO tenants (id, name, created_at_utc, is_active, plan)
+            VALUES ({tenant.Id}, {tenant.Name}, {tenant.CreatedAtUtc}, {tenant.IsActive}, {(int)tenant.Plan})
+            ON CONFLICT (id) DO NOTHING
+            """,
+            ct);
+
     public async Task UpdateAsync(Tenant tenant, CancellationToken ct)
     {
         db.Tenants.Update(tenant);

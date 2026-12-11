@@ -96,6 +96,9 @@ services:
       Auth__Authority: "${AUTH__ISSUER:-https://idp.klogs.io}"
       Auth__ClientId: "${AUTH__CLIENT_ID:-klogs.web}"
       Auth__ClientSecret: "${AUTH__CLIENT_SECRET:-}"
+      # Google / GitHub sign-in: same value as the web service's AUTH_SOCIAL_TOKEN_SECRET.
+      Auth__SocialTokenSecret: "${AUTH__SOCIAL_TOKEN_SECRET:-}"
+      Auth__SocialTokenIssuer: "https://${DOMAIN_REDIRECT:-localhost}"
       Captcha__Provider: "${CAPTCHA__PROVIDER:-Disabled}"
       Captcha__SiteKey: "${CAPTCHA__SITE_KEY:-}"
       Captcha__SecretKey: "${CAPTCHA__SECRET_KEY:-}"
@@ -171,6 +174,14 @@ services:
       AUTH_CLIENT_SECRET: "${AUTH__CLIENT_SECRET:-}"
       AUTH_SECRET: "${AUTH__SECRET:-change-me-in-production}"
       AUTH_URL: "https://${DOMAIN_REDIRECT:-localhost}"
+      # Google / GitHub sign-in — each provider is offered only when its ID and secret are set
+      # and AUTH__SOCIAL_TOKEN_SECRET (shared with the API) is configured.
+      AUTH_GOOGLE_ID: "${AUTH__GOOGLE_ID:-}"
+      AUTH_GOOGLE_SECRET: "${AUTH__GOOGLE_SECRET:-}"
+      AUTH_GITHUB_ID: "${AUTH__GITHUB_ID:-}"
+      AUTH_GITHUB_SECRET: "${AUTH__GITHUB_SECRET:-}"
+      AUTH_SOCIAL_TOKEN_SECRET: "${AUTH__SOCIAL_TOKEN_SECRET:-}"
+      AUTH_SOCIAL_TOKEN_ISSUER: "https://${DOMAIN_REDIRECT:-localhost}"
     depends_on:
       - shortener-api
 

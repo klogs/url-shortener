@@ -39,5 +39,15 @@ internal sealed class FakeTenantRepository : ITenantRepository
         return Task.CompletedTask;
     }
 
+    public Task InsertIfMissingAsync(Tenant tenant, CancellationToken ct)
+    {
+        if (_store.All(t => t.Id != tenant.Id))
+        {
+            _store.Add(tenant);
+        }
+
+        return Task.CompletedTask;
+    }
+
     public Task UpdateAsync(Tenant tenant, CancellationToken ct) => Task.CompletedTask;
 }
