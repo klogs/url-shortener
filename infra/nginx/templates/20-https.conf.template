@@ -77,6 +77,15 @@ server {
         proxy_pass http://shortener-web:3000;
     }
 
+    # Next.js metadata icons (src/app/icon.svg, src/app/apple-icon.png)
+    location = /icon.svg {
+        proxy_pass http://shortener-web:3000;
+    }
+
+    location = /apple-icon.png {
+        proxy_pass http://shortener-web:3000;
+    }
+
     location ^~ /robots.txt {
         proxy_pass http://shortener-web:3000;
     }
