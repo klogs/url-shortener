@@ -22,6 +22,7 @@ using Shortener.Api.Endpoints.PublicLinks;
 using Shortener.Api.Endpoints.Webhooks;
 using Shortener.Application.Abuse.Commands.CreateAbuseReport;
 using Shortener.Application.ApiKeys.Commands.CreateApiKey;
+using Shortener.Application.ApiKeys.Commands.DeleteApiKey;
 using Shortener.Application.ApiKeys.Commands.RevokeApiKey;
 using Shortener.Application.ApiKeys.Commands.UpdateApiKey;
 using Shortener.Application.ApiKeys.Queries.ListApiKeys;
@@ -64,6 +65,7 @@ using Shortener.Api.Middleware;
 using Shortener.Api.OpenApi;
 using Shortener.Application.Tenants;
 using Shortener.Infrastructure;
+using Shortener.Domain.ValueObjects;
 
 Log.Logger = new LoggerConfiguration()
     .MinimumLevel.Override("Microsoft", LogEventLevel.Warning)
@@ -140,6 +142,7 @@ builder.Services.AddScoped<SetDefaultDomainHandler>();
 builder.Services.AddScoped<CreateApiKeyHandler>();
 builder.Services.AddScoped<ListApiKeysHandler>();
 builder.Services.AddScoped<RevokeApiKeyHandler>();
+builder.Services.AddScoped<DeleteApiKeyHandler>();
 builder.Services.AddScoped<UpdateApiKeyHandler>();
 
 // Variant (A/B) handlers
@@ -189,6 +192,10 @@ builder.Services.AddScoped<DeleteWebhookHandler>();
 var authOptions = builder.Configuration.GetSection(AuthOptions.SectionName).Get<AuthOptions>();
 var idpConfigured = authOptions is not null && !string.IsNullOrWhiteSpace(authOptions.Authority);
 var socialEnabled = SocialAuthentication.IsEnabled(authOptions);
+// The scheme that validates user bearer tokens (null: auth not configured).
+string? bearerScheme = socialEnabled
+    ? SocialAuthentication.SelectorSchemeName
+    : idpConfigured ? JwtBearerDefaults.AuthenticationScheme : null;
 
 var authBuilder = socialEnabled
     // Both kinds of bearer token arrive in the same header; route each to its own validator.
@@ -229,13 +236,19 @@ builder.Services.AddAuthorization(opts =>
 {
     opts.AddPolicy("ApiKeyLinksWrite", policy =>
         policy.AddAuthenticationSchemes(ApiKeyAuthenticationOptions.SchemeName)
-              .RequireAuthenticatedUser());
-    //.RequireClaim("scope", "links:write"));
+              .RequireAuthenticatedUser()
+              .RequireClaim("scope", ApiKeyScopes.LinksWrite));
 
-    // Admins carry the admin role from the Klogs IdP. Anyone can sign in with Google / GitHub,
+    // Endpoint groups API keys can reach when granted the matching scope; signed-in users always can.
+    foreach (var scope in new[] { ApiKeyScopes.Webhooks, ApiKeyScopes.Domains, ApiKeyScopes.Usage, ApiKeyScopes.Analytics })
+    {
+        ApiKeyScopePolicy.Add(opts, scope, bearerScheme);
+    }
+
+    // Admins carry the admin role (default "klogs.owner") from the Klogs IdP. Anyone can sign in with Google / GitHub,
     // so those users are never admins even if their token somehow had a role claim.
     var roleClaimType = authOptions?.RoleClaimType ?? "role";
-    var adminRole = authOptions?.AdminRole ?? "admin";
+    var adminRole = authOptions?.AdminRole ?? "klogs.owner";
     opts.AddPolicy("Admin", policy =>
         policy.RequireAuthenticatedUser()
               .RequireAssertion(ctx =>
@@ -586,7 +599,8 @@ links.MapDelete("/{id:guid}", async (
 
 // ── Authenticated: domain management ─────────────────────────────────────────
 
-var domains = app.MapGroup("/api/v1/domains").RequireAuthorization();
+var domains = app.MapGroup("/api/v1/domains")
+    .RequireAuthorization(ApiKeyScopePolicy.NameFor(ApiKeyScopes.Domains));
 
 domains.MapGet("/", async (
     ClaimsPrincipal user,
@@ -778,7 +792,7 @@ apiKeys.MapPut("/{id:guid}", async (
     }
 });
 
-apiKeys.MapDelete("/{id:guid}", async (
+apiKeys.MapPost("/{id:guid}/revoke", async (
     Guid id,
     ClaimsPrincipal user,
     RevokeApiKeyHandler handler,
@@ -793,6 +807,30 @@ apiKeys.MapDelete("/{id:guid}", async (
     try
     {
         await handler.HandleAsync(new RevokeApiKeyCommand(id, tenantId.Value), ct);
+        return Results.NoContent();
+    }
+    catch (InvalidOperationException)
+    {
+        return Results.NotFound();
+    }
+});
+
+// Permanent: the key row is removed, not just revoked.
+apiKeys.MapDelete("/{id:guid}", async (
+    Guid id,
+    ClaimsPrincipal user,
+    DeleteApiKeyHandler handler,
+    CancellationToken ct) =>
+{
+    var tenantId = ResolveTenantId(user);
+    if (tenantId is null)
+    {
+        return Results.Forbid();
+    }
+
+    try
+    {
+        await handler.HandleAsync(new DeleteApiKeyCommand(id, tenantId.Value), ct);
         return Results.NoContent();
     }
     catch (InvalidOperationException)
@@ -838,7 +876,8 @@ app.MapPost("/api/v1/links/bulk", async (
 
 // ── Authenticated: webhook management ────────────────────────────────────────
 
-var webhooks = app.MapGroup("/api/v1/webhooks").RequireAuthorization();
+var webhooks = app.MapGroup("/api/v1/webhooks")
+    .RequireAuthorization(ApiKeyScopePolicy.NameFor(ApiKeyScopes.Webhooks));
 
 webhooks.MapGet("/", async (
     ClaimsPrincipal user,
@@ -1190,7 +1229,8 @@ links.MapGet("/{id:guid}/qr", async (
 
 // ── Authenticated: analytics ─────────────────────────────────────────────────
 
-links.MapGet("/{id:guid}/analytics", async (
+// Mapped outside the links group: that group's default policy only admits signed-in users.
+app.MapGet("/api/v1/links/{id:guid}/analytics", async (
     Guid id,
     ClaimsPrincipal user,
     GetLinkAnalyticsHandler handler,
@@ -1205,7 +1245,7 @@ links.MapGet("/{id:guid}/analytics", async (
 
     var result = await handler.HandleAsync(new GetLinkAnalyticsQuery(id, tenantId.Value, days), ct);
     return Results.Ok(result);
-});
+}).RequireAuthorization(ApiKeyScopePolicy.NameFor(ApiKeyScopes.Analytics));
 
 // ── GDPR: tenant data deletion ───────────────────────────────────────────────
 
@@ -1250,7 +1290,7 @@ app.MapGet("/api/v1/tenants/me/usage", async (
 
     var result = await handler.HandleAsync(new GetTenantUsageQuery(tenantId.Value), ct);
     return Results.Ok(result);
-}).RequireAuthorization();
+}).RequireAuthorization(ApiKeyScopePolicy.NameFor(ApiKeyScopes.Usage));
 
 app.MapPut("/api/v1/admin/tenants/{id:guid}/plan", async (
     Guid id,
@@ -1374,7 +1414,7 @@ adminApiKeys.MapPut("/{id:guid}", async (
     }
 });
 
-adminApiKeys.MapDelete("/{id:guid}", async (
+adminApiKeys.MapPost("/{id:guid}/revoke", async (
     Guid tenantId,
     Guid id,
     RevokeApiKeyHandler handler,
@@ -1383,6 +1423,24 @@ adminApiKeys.MapDelete("/{id:guid}", async (
     try
     {
         await handler.HandleAsync(new RevokeApiKeyCommand(id, tenantId), ct);
+        return Results.NoContent();
+    }
+    catch (InvalidOperationException ex)
+    {
+        return Results.Problem(ex.Message, statusCode: StatusCodes.Status404NotFound);
+    }
+});
+
+// Permanent: the key row is removed, not just revoked.
+adminApiKeys.MapDelete("/{id:guid}", async (
+    Guid tenantId,
+    Guid id,
+    DeleteApiKeyHandler handler,
+    CancellationToken ct) =>
+{
+    try
+    {
+        await handler.HandleAsync(new DeleteApiKeyCommand(id, tenantId), ct);
         return Results.NoContent();
     }
     catch (InvalidOperationException ex)

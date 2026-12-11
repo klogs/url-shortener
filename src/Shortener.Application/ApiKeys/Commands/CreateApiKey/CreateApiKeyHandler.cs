@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Shortener.Application.Interfaces;
 using Shortener.Domain.Entities;
+using Shortener.Domain.ValueObjects;
 
 namespace Shortener.Application.ApiKeys.Commands.CreateApiKey;
 
@@ -14,10 +15,7 @@ public sealed class CreateApiKeyHandler(IApiKeyRepository apiKeys, TimeProvider 
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(cmd.Name);
 
-        if (cmd.Scopes.Count == 0)
-        {
-            throw new ArgumentException("At least one scope is required.");
-        }
+        var scopes = ApiKeyScopes.Normalize(cmd.Scopes);
 
         var rawBytes = RandomNumberGenerator.GetBytes(KeyByteLength);
         var rawKey = Convert.ToBase64String(rawBytes)
@@ -31,7 +29,7 @@ public sealed class CreateApiKeyHandler(IApiKeyRepository apiKeys, TimeProvider 
             cmd.Name,
             prefix,
             hash,
-            string.Join(' ', cmd.Scopes),
+            string.Join(' ', scopes),
             cmd.ExpiresAt,
             time.GetUtcNow());
 
@@ -44,7 +42,7 @@ public sealed class CreateApiKeyHandler(IApiKeyRepository apiKeys, TimeProvider 
             apiKey.Name,
             apiKey.KeyPrefix,
             rawKey,
-            cmd.Scopes,
+            scopes,
             apiKey.ExpiresAt,
             apiKey.CreatedAtUtc,
             apiKey.GetAllowedIps(),

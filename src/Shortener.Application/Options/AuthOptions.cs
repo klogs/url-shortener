@@ -29,5 +29,5 @@ public sealed class AuthOptions
     public string RoleClaimType { get; init; } = "role";
 
     /// <summary>Role value (case-insensitive) that grants access to the admin area and admin API.</summary>
-    public string AdminRole { get; init; } = "admin";
+    public string AdminRole { get; init; } = "klogs.owner";
 }

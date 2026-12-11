@@ -406,7 +406,16 @@ export async function getMe(token: string): Promise<Me> {
 
 // ── Admin: tenant API keys ────────────────────────────────────────────────────
 
-export const API_KEY_SCOPES = ["links:write"] as const;
+export const API_KEY_SCOPES = ["links:write", "webhooks", "domains", "usage", "analytics"] as const;
+
+/** What each API key scope unlocks — shown next to the checkboxes. */
+export const API_KEY_SCOPE_DESCRIPTIONS: Record<string, string> = {
+  "links:write": "Bulk link creation",
+  webhooks: "Manage webhooks",
+  domains: "Manage custom domains",
+  usage: "Read plan usage",
+  analytics: "Read link analytics",
+};
 
 export interface ApiKeyDto {
   id: string;
@@ -474,8 +483,14 @@ export async function updateMyApiKey(
 }
 
 export async function revokeMyApiKey(token: string, keyId: string): Promise<void> {
-  const res = await apiFetch(`/api/v1/api-keys/${keyId}`, token, { method: "DELETE" });
+  const res = await apiFetch(`/api/v1/api-keys/${keyId}/revoke`, token, { method: "POST" });
   if (!res.ok) throw new Error(await problemMessage(res, "Failed to revoke API key"));
+}
+
+/** Permanently deletes the key — it cannot be restored. */
+export async function deleteMyApiKey(token: string, keyId: string): Promise<void> {
+  const res = await apiFetch(`/api/v1/api-keys/${keyId}`, token, { method: "DELETE" });
+  if (!res.ok) throw new Error(await problemMessage(res, "Failed to delete API key"));
 }
 
 export async function listTenantApiKeys(token: string, tenantId: string): Promise<ApiKeyDto[]> {
@@ -516,10 +531,22 @@ export async function revokeTenantApiKey(
   tenantId: string,
   keyId: string
 ): Promise<void> {
+  const res = await apiFetch(`/api/v1/admin/tenants/${tenantId}/api-keys/${keyId}/revoke`, token, {
+    method: "POST",
+  });
+  if (!res.ok) throw new Error(await problemMessage(res, "Failed to revoke API key"));
+}
+
+/** Permanently deletes a tenant's key — it cannot be restored. */
+export async function deleteTenantApiKey(
+  token: string,
+  tenantId: string,
+  keyId: string
+): Promise<void> {
   const res = await apiFetch(`/api/v1/admin/tenants/${tenantId}/api-keys/${keyId}`, token, {
     method: "DELETE",
   });
-  if (!res.ok) throw new Error(await problemMessage(res, "Failed to revoke API key"));
+  if (!res.ok) throw new Error(await problemMessage(res, "Failed to delete API key"));
 }
 
 // ── Authenticated: analytics ──────────────────────────────────────────────────

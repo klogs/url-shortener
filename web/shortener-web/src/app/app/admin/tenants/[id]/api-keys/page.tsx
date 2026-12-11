@@ -8,6 +8,7 @@ import {
   createTenantApiKey,
   listTenantApiKeys,
   revokeTenantApiKey,
+  deleteTenantApiKey,
   updateTenantApiKey,
 } from "@/lib/api";
 
@@ -28,6 +29,7 @@ export default function AdminTenantApiKeysPage({
             create: (input) => createTenantApiKey(token, id, input),
             update: (keyId, input) => updateTenantApiKey(token, id, keyId, input),
             revoke: (keyId) => revokeTenantApiKey(token, id, keyId),
+            remove: (keyId) => deleteTenantApiKey(token, id, keyId),
           }
         : null,
     [id, token]

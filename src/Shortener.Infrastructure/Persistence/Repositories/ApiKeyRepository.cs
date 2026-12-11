@@ -30,6 +30,12 @@ internal sealed class ApiKeyRepository(ShortenerDbContext db) : IApiKeyRepositor
         await db.SaveChangesAsync(ct);
     }
 
+    public async Task DeleteAsync(ApiKey apiKey, CancellationToken ct)
+    {
+        db.ApiKeys.Remove(apiKey);
+        await db.SaveChangesAsync(ct);
+    }
+
     public Task TouchLastUsedAsync(Guid id, DateTimeOffset now, TimeSpan minInterval, CancellationToken ct)
     {
         var threshold = now - minInterval;
