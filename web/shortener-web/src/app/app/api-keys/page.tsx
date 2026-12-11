@@ -3,7 +3,13 @@
 import { useMemo } from "react";
 import { useSession } from "next-auth/react";
 import { ApiKeyManager, type ApiKeyOperations } from "@/components/ApiKeyManager";
-import { createMyApiKey, listMyApiKeys, revokeMyApiKey, updateMyApiKey } from "@/lib/api";
+import {
+  createMyApiKey,
+  deleteMyApiKey,
+  listMyApiKeys,
+  revokeMyApiKey,
+  updateMyApiKey,
+} from "@/lib/api";
 
 export default function ApiKeysPage() {
   const { data: session } = useSession();
@@ -17,6 +23,7 @@ export default function ApiKeysPage() {
             create: (input) => createMyApiKey(token, input),
             update: (keyId, input) => updateMyApiKey(token, keyId, input),
             revoke: (keyId) => revokeMyApiKey(token, keyId),
+            remove: (keyId) => deleteMyApiKey(token, keyId),
           }
         : null,
     [token]

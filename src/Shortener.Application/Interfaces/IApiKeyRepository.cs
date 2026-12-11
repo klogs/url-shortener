@@ -9,6 +9,7 @@ public interface IApiKeyRepository
     Task<IReadOnlyList<ApiKey>> ListByTenantAsync(Guid tenantId, CancellationToken ct = default);
     Task InsertAsync(ApiKey apiKey, CancellationToken ct = default);
     Task UpdateAsync(ApiKey apiKey, CancellationToken ct = default);
+    Task DeleteAsync(ApiKey apiKey, CancellationToken ct = default);
 
     /// <summary>
     /// Sets LastUsedAtUtc to <paramref name="now"/> unless it was already updated within

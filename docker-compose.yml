@@ -97,7 +97,7 @@ services:
       Auth__ClientId: "${AUTH__CLIENT_ID:-klogs.web}"
       Auth__ClientSecret: "${AUTH__CLIENT_SECRET:-}"
       Auth__RoleClaimType: "${AUTH__ROLE_CLAIM_TYPE:-role}"
-      Auth__AdminRole: "${AUTH__ADMIN_ROLE:-admin}"
+      Auth__AdminRole: "${AUTH__ADMIN_ROLE:-klogs.owner}"
       # Google / GitHub sign-in: same value as the web service's AUTH_SOCIAL_TOKEN_SECRET.
       Auth__SocialTokenSecret: "${AUTH__SOCIAL_TOKEN_SECRET:-}"
       Auth__SocialTokenIssuer: "https://${DOMAIN_REDIRECT:-localhost}"
@@ -174,8 +174,8 @@ services:
       AUTH_ISSUER: "${AUTH__ISSUER:-https://idp.klogs.io}"
       AUTH_CLIENT_ID: "${AUTH__CLIENT_ID:-klogs.web}"
       AUTH_CLIENT_SECRET: "${AUTH__CLIENT_SECRET:-}"
-      # "Role" puts the user's roles in the token; the API's Admin policy needs AUTH__ADMIN_ROLE.
-      AUTH_SCOPE: "${AUTH__SCOPE:-openid profile email offline_access Role}"
+      # klogs.web is not allowed the IdP's "Role" scope — requesting it makes the IdP reject sign-in.
+      AUTH_SCOPE: "${AUTH__SCOPE:-openid profile email offline_access}"
       AUTH_SECRET: "${AUTH__SECRET:-change-me-in-production}"
       AUTH_URL: "https://${DOMAIN_REDIRECT:-localhost}"
       # Google / GitHub sign-in — each provider is offered only when its ID and secret are set

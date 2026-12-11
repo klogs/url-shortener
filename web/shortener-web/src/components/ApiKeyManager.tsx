@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   API_KEY_SCOPES,
+  API_KEY_SCOPE_DESCRIPTIONS,
   type ApiKeyDto,
   type ApiKeyInput,
   type CreatedApiKey,
@@ -16,6 +17,8 @@ export interface ApiKeyOperations {
   create: (input: ApiKeyInput) => Promise<CreatedApiKey>;
   update: (keyId: string, input: ApiKeyInput) => Promise<ApiKeyDto>;
   revoke: (keyId: string) => Promise<void>;
+  /** Permanent delete. */
+  remove: (keyId: string) => Promise<void>;
 }
 
 /**
@@ -69,6 +72,23 @@ export function ApiKeyManager({
       await reload();
     } catch (err: unknown) {
       setError((err as { message?: string }).message ?? "Failed to revoke API key.");
+    }
+  };
+
+  const handleDelete = async (key: ApiKeyDto) => {
+    if (!ops) return;
+    if (
+      !window.confirm(
+        `Permanently delete "${key.name}"? Clients using it will stop working and this cannot be undone.`
+      )
+    ) {
+      return;
+    }
+    try {
+      await ops.remove(key.id);
+      await reload();
+    } catch (err: unknown) {
+      setError((err as { message?: string }).message ?? "Failed to delete API key.");
     }
   };
 
@@ -198,6 +218,12 @@ export function ApiKeyManager({
                       </button>
                     </>
                   )}
+                  <button
+                    onClick={() => handleDelete(k)}
+                    className="ml-3 text-xs font-medium text-red-600 dark:text-red-400 hover:underline"
+                  >
+                    Delete
+                  </button>
                 </td>
               </tr>
             ))}
@@ -392,7 +418,11 @@ function ApiKeyEditor({
       <Field label="Scopes">
         <div className="flex flex-wrap gap-4">
           {allScopes.map((s) => (
-            <label key={s} className="flex items-center gap-2 text-sm font-mono">
+            <label
+              key={s}
+              className="flex items-center gap-2 text-sm font-mono"
+              title={API_KEY_SCOPE_DESCRIPTIONS[s]}
+            >
               <input
                 type="checkbox"
                 checked={scopes.includes(s)}
