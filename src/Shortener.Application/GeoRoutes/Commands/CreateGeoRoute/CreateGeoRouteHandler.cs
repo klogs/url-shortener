@@ -10,16 +10,17 @@ public sealed class CreateGeoRouteHandler(
 {
     public async Task<CreateGeoRouteResult> HandleAsync(CreateGeoRouteCommand cmd, CancellationToken ct = default)
     {
-        var link = await links.GetByIdAsync(cmd.LinkId, cmd.TenantId, ct)
-            ?? throw new InvalidOperationException("Link not found.");
+        if (await links.GetByIdAsync(cmd.LinkId, cmd.TenantId, ct) is null)
+        {
+            throw new InvalidOperationException("Link not found.");
+        }
 
         var route = GeoRoute.Create(cmd.LinkId, cmd.TenantId, cmd.CountryCode, cmd.DestinationUrl, time.GetUtcNow());
-        await routes.InsertAsync(route, ct);
 
-        if (!link.HasGeoRoutes)
+        // The repository also keeps the link's HasGeoRoutes flag in step, in the same transaction.
+        if (!await routes.AddAsync(route, ct))
         {
-            link.EnableGeoRouting();
-            await links.UpdateAsync(link, ct);
+            throw new GeoRouteAlreadyExistsException(route.CountryCode);
         }
 
         return new CreateGeoRouteResult(route.Id, route.LinkId, route.CountryCode, route.DestinationUrl, route.CreatedAtUtc);

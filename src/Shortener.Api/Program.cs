@@ -1103,6 +1103,13 @@ links.MapPost("/{id:guid}/geo-routes", async (
     {
         return Results.Problem(ex.Message, statusCode: StatusCodes.Status400BadRequest);
     }
+    catch (GeoRouteAlreadyExistsException ex)
+    {
+        return Results.Problem(
+            ex.Message,
+            statusCode: StatusCodes.Status409Conflict,
+            extensions: new Dictionary<string, object?> { ["code"] = "geo_route_exists" });
+    }
     catch (InvalidOperationException ex)
     {
         return Results.Problem(ex.Message, statusCode: StatusCodes.Status404NotFound);
