@@ -13,18 +13,20 @@ internal sealed class FakeGeoRouteRepository : IGeoRouteRepository
     public Task<GeoRoute?> GetByIdAsync(Guid id, Guid tenantId, CancellationToken ct = default)
         => Task.FromResult(_store.FirstOrDefault(r => r.Id == id && r.TenantId == tenantId));
 
-    public Task InsertAsync(GeoRoute route, CancellationToken ct = default)
+    public Task<bool> AddAsync(GeoRoute route, CancellationToken ct = default)
     {
+        if (_store.Any(r => r.LinkId == route.LinkId && r.CountryCode == route.CountryCode))
+        {
+            return Task.FromResult(false);
+        }
+
         _store.Add(route);
-        return Task.CompletedTask;
+        return Task.FromResult(true);
     }
 
-    public Task DeleteAsync(Guid id, CancellationToken ct = default)
+    public Task RemoveAsync(GeoRoute route, CancellationToken ct = default)
     {
-        _store.RemoveAll(r => r.Id == id);
+        _store.RemoveAll(r => r.Id == route.Id);
         return Task.CompletedTask;
     }
-
-    public Task<int> CountByLinkAsync(Guid linkId, CancellationToken ct = default)
-        => Task.FromResult(_store.Count(r => r.LinkId == linkId));
 }

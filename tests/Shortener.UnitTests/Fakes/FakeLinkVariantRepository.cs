@@ -14,18 +14,15 @@ internal sealed class FakeLinkVariantRepository : ILinkVariantRepository
     public Task<LinkVariant?> GetByIdAsync(Guid id, Guid tenantId, CancellationToken ct)
         => Task.FromResult(_store.FirstOrDefault(v => v.Id == id && v.TenantId == tenantId));
 
-    public Task InsertAsync(LinkVariant variant, CancellationToken ct)
+    public Task AddAsync(LinkVariant variant, CancellationToken ct)
     {
         _store.Add(variant);
         return Task.CompletedTask;
     }
 
-    public Task DeleteAsync(Guid id, CancellationToken ct)
+    public Task RemoveAsync(LinkVariant variant, CancellationToken ct)
     {
-        _store.RemoveAll(v => v.Id == id);
+        _store.RemoveAll(v => v.Id == variant.Id);
         return Task.CompletedTask;
     }
-
-    public Task<int> CountByLinkAsync(Guid linkId, CancellationToken ct)
-        => Task.FromResult(_store.Count(v => v.LinkId == linkId));
 }

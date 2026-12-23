@@ -3,96 +3,181 @@
 import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
-import { getSystemStats, type SystemStats } from "@/lib/api";
+import {
+  getSystemStats,
+  listAllTenants,
+  type SystemStats,
+  type TenantSummary,
+} from "@/lib/api";
+import { planName } from "@/lib/plans";
+import { rememberTenants } from "@/lib/tenants";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { Button } from "@/components/ui/Button";
+import { Card, CardHeader, StatCard } from "@/components/ui/Card";
+import { ActionsHeader, DataTable, EmptyRow } from "@/components/ui/DataTable";
+import { Notice } from "@/components/ui/Form";
+import { Icon } from "@/components/ui/Icon";
+import { Badge, StatusPill } from "@/components/ui/StatusPill";
 
+const PAGE_SIZE = 25;
+
+/** System stats and the tenant list on one screen (formerly /app/admin + /app/admin/tenants). */
 export default function AdminPage() {
   const { data: session, status } = useSession();
+  const token = session?.accessToken;
+
   const [stats, setStats] = useState<SystemStats | null>(null);
+  const [statsError, setStatsError] = useState<string | null>(null);
+
+  const [tenants, setTenants] = useState<TenantSummary[]>([]);
+  const [hasMore, setHasMore] = useState(false);
+  const [cursor, setCursor] = useState<string | undefined>(undefined);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [tenantsError, setTenantsError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (status === "loading") return;
-    if (!session?.accessToken) return;
-
-    getSystemStats(session.accessToken)
-      .then(setStats)
+  const loadTenants = (accessToken: string, after?: string) =>
+    listAllTenants(accessToken, PAGE_SIZE, after)
+      .then((res) => {
+        rememberTenants(res.items);
+        setTenants((prev) => (after ? [...prev, ...res.items] : res.items));
+        setHasMore(res.hasMore);
+        if (res.items.length > 0) {
+          setCursor(res.items[res.items.length - 1].id);
+        }
+      })
       .catch((err: unknown) =>
-        setError((err as { message?: string }).message ?? "Failed to load stats.")
+        setTenantsError((err as { message?: string }).message ?? "Failed to load tenants.")
       )
       .finally(() => setLoading(false));
-  }, [session, status]);
 
-  if (loading || status === "loading") {
-    return (
-      <div className="flex items-center justify-center py-24 text-sm text-zinc-400">
-        Loading…
-      </div>
-    );
-  }
+  useEffect(() => {
+    if (status === "loading" || !token) return;
 
-  if (error) {
-    return (
-      <div className="max-w-3xl">
-        <h1 className="text-2xl font-semibold tracking-tight mb-4">Admin</h1>
-        <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
-      </div>
-    );
-  }
+    getSystemStats(token)
+      .then(setStats)
+      .catch((err: unknown) =>
+        setStatsError((err as { message?: string }).message ?? "Failed to load stats.")
+      );
+    void loadTenants(token);
+  }, [token, status]);
+
+  const count = (n: number | undefined) => (n === undefined ? "—" : n.toLocaleString());
 
   return (
-    <div className="max-w-3xl space-y-8">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Admin</h1>
-        <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-          System-wide overview. Only visible to admins.
-        </p>
+    <>
+      <PageHeader
+        title="Admin"
+        description="System-wide overview. Only visible to admins."
+        actions={
+          <span className="inline-flex items-center gap-2 rounded-full bg-warning-bg px-3 py-2 text-[13px] font-semibold text-warning">
+            <Icon name="shield" size={14} />
+            Admin only
+          </span>
+        }
+      />
+
+      {statsError && <Notice tone="danger">{statsError}</Notice>}
+
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-4">
+        <StatCard
+          label="Total tenants"
+          value={count(stats?.totalTenants)}
+          hint="Registered tenants"
+          icon="users"
+        />
+        <StatCard
+          label="Total links"
+          value={count(stats?.totalLinks)}
+          hint="Across all tenants"
+          icon="link"
+        />
       </div>
 
-      {stats && (
-        <div className="grid grid-cols-2 gap-4">
-          <StatCard label="Total tenants" value={stats.totalTenants.toLocaleString()} />
-          <StatCard label="Total links" value={stats.totalLinks.toLocaleString()} />
-        </div>
-      )}
+      <Card>
+        <CardHeader title="Tenants" subtitle="All registered tenants and their current plan." />
 
-      <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 divide-y divide-zinc-200 dark:divide-zinc-800">
-        <AdminLink href="/app/admin/tenants" label="Manage tenants" description="View all tenants, usage, and update plans." />
-      </div>
-    </div>
-  );
-}
+        {tenantsError && (
+          <div className="px-6 pt-5">
+            <Notice tone="danger">{tenantsError}</Notice>
+          </div>
+        )}
 
-function StatCard({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-5">
-      <p className="text-xs font-medium uppercase tracking-wider text-zinc-400 dark:text-zinc-600">
-        {label}
-      </p>
-      <p className="mt-2 text-3xl font-semibold text-zinc-900 dark:text-white">{value}</p>
-    </div>
-  );
-}
+        <DataTable caption="Tenants" minWidth={680}>
+          <thead>
+            <tr>
+              <th scope="col" className="w-[40%]">Name</th>
+              <th scope="col" className="w-[15%]">Plan</th>
+              <th scope="col" className="w-[15%]">Status</th>
+              <th scope="col" className="w-[15%]">Created</th>
+              <ActionsHeader />
+            </tr>
+          </thead>
+          <tbody>
+            {tenants.map((t) => (
+              <tr key={t.id}>
+                <th scope="row">
+                  <div className="flex items-center gap-3">
+                    <span
+                      aria-hidden="true"
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent-soft font-display text-[13px] font-bold text-accent"
+                    >
+                      {t.name[0]?.toUpperCase() ?? "?"}
+                    </span>
+                    <div className="flex min-w-0 flex-col gap-0.5">
+                      <span className="truncate text-sm font-semibold">{t.name}</span>
+                      <span className="font-mono text-xs font-normal text-text-tertiary" title={t.id}>
+                        {t.id.slice(0, 8)}…
+                      </span>
+                    </div>
+                  </div>
+                </th>
+                <td>
+                  <Badge>{planName(t.plan)}</Badge>
+                </td>
+                <td>
+                  {t.isActive ? (
+                    <StatusPill tone="success">Active</StatusPill>
+                  ) : (
+                    <StatusPill tone="neutral">Inactive</StatusPill>
+                  )}
+                </td>
+                <td className="whitespace-nowrap text-text-secondary">
+                  {new Date(t.createdAtUtc).toLocaleDateString()}
+                </td>
+                <td className="num">
+                  <Link
+                    href={`/app/admin/tenants/${t.id}`}
+                    aria-label={`Manage ${t.name}`}
+                    className="whitespace-nowrap text-sm font-semibold text-accent no-underline hover:text-accent-hover"
+                  >
+                    Manage →
+                  </Link>
+                </td>
+              </tr>
+            ))}
+            {tenants.length === 0 && (
+              <EmptyRow colSpan={5}>{loading ? "Loading…" : "No tenants found."}</EmptyRow>
+            )}
+          </tbody>
+        </DataTable>
 
-function AdminLink({
-  href,
-  label,
-  description,
-}: {
-  href: string;
-  label: string;
-  description: string;
-}) {
-  return (
-    <Link
-      href={href}
-      className="flex items-center justify-between px-5 py-4 hover:bg-zinc-50 dark:hover:bg-zinc-900 transition-colors"
-    >
-      <div>
-        <p className="text-sm font-medium text-zinc-800 dark:text-zinc-200">{label}</p>
-        <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">{description}</p>
-      </div>
-      <span className="text-zinc-400 dark:text-zinc-600 text-lg">→</span>
-    </Link>
+        {hasMore && (
+          <div className="flex justify-end border-t border-border-subtle px-5 py-3.5">
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={loading}
+              onClick={() => {
+                if (!token) return;
+                setLoading(true);
+                void loadTenants(token, cursor);
+              }}
+            >
+              {loading ? "Loading…" : "Load more"}
+            </Button>
+          </div>
+        )}
+      </Card>
+    </>
   );
 }

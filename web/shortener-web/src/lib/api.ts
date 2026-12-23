@@ -487,12 +487,6 @@ export async function revokeMyApiKey(token: string, keyId: string): Promise<void
   if (!res.ok) throw new Error(await problemMessage(res, "Failed to revoke API key"));
 }
 
-/** Permanently deletes the key — it cannot be restored. */
-export async function deleteMyApiKey(token: string, keyId: string): Promise<void> {
-  const res = await apiFetch(`/api/v1/api-keys/${keyId}`, token, { method: "DELETE" });
-  if (!res.ok) throw new Error(await problemMessage(res, "Failed to delete API key"));
-}
-
 export async function listTenantApiKeys(token: string, tenantId: string): Promise<ApiKeyDto[]> {
   const res = await apiFetch(`/api/v1/admin/tenants/${tenantId}/api-keys`, token);
   if (!res.ok) throw new Error(await problemMessage(res, "Failed to load API keys"));
@@ -535,18 +529,6 @@ export async function revokeTenantApiKey(
     method: "POST",
   });
   if (!res.ok) throw new Error(await problemMessage(res, "Failed to revoke API key"));
-}
-
-/** Permanently deletes a tenant's key — it cannot be restored. */
-export async function deleteTenantApiKey(
-  token: string,
-  tenantId: string,
-  keyId: string
-): Promise<void> {
-  const res = await apiFetch(`/api/v1/admin/tenants/${tenantId}/api-keys/${keyId}`, token, {
-    method: "DELETE",
-  });
-  if (!res.ok) throw new Error(await problemMessage(res, "Failed to delete API key"));
 }
 
 // ── Authenticated: analytics ──────────────────────────────────────────────────

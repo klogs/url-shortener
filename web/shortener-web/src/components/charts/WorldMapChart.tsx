@@ -6,6 +6,9 @@ import { MapChart } from "echarts/charts";
 import { TooltipComponent, VisualMapComponent } from "echarts/components";
 import { CanvasRenderer } from "echarts/renderers";
 import { useTheme } from "@/components/ThemeProvider";
+import { readChartTheme } from "@/lib/chartTheme";
+import { ProgressBar } from "@/components/ui/ProgressBar";
+import { Icon } from "@/components/ui/Icon";
 
 echarts.use([MapChart, TooltipComponent, VisualMapComponent, CanvasRenderer]);
 
@@ -86,7 +89,7 @@ export function WorldMapChart({ items, height = 260 }: { items: CountryDatum[]; 
   useEffect(() => {
     if (!ref.current || !names) return;
 
-    const dark = theme === "dark";
+    const colors = readChartTheme();
     // "Unknown" has no shape on the map; it is surfaced in the list beside it.
     const mapped = items.filter((i) => i.label !== "Unknown" && names[i.label]);
     const max = Math.max(1, ...mapped.map((i) => i.count));
@@ -94,11 +97,12 @@ export function WorldMapChart({ items, height = 260 }: { items: CountryDatum[]; 
     const chart = echarts.init(ref.current, null, { renderer: "canvas" });
     chart.setOption({
       backgroundColor: "transparent",
+      textStyle: { fontFamily: colors.fontFamily },
       tooltip: {
         trigger: "item",
-        backgroundColor: dark ? "#1b1b2b" : "#ffffff",
-        borderColor: dark ? "rgba(255,255,255,0.12)" : "rgba(16,16,28,0.12)",
-        textStyle: { color: dark ? "#f0f0f8" : "#10101c", fontSize: 12 },
+        backgroundColor: colors.surface,
+        borderColor: colors.border,
+        textStyle: { color: colors.ink, fontSize: 12 },
         formatter: (p: unknown) => {
           const { name, value } = p as { name: string; value?: number };
           const label = names[name] ?? name;
@@ -117,10 +121,8 @@ export function WorldMapChart({ items, height = 260 }: { items: CountryDatum[]; 
         itemHeight: 60,
         calculable: false,
         text: [max.toLocaleString(), "0"],
-        textStyle: { color: dark ? "#9a9aa8" : "#63636e", fontSize: 10 },
-        inRange: {
-          color: dark ? ["#1d2b4a", "#0d4dff", "#20d2ff"] : ["#dbe6ff", "#3e6eff", "#0d4dff"],
-        },
+        textStyle: { color: colors.axis, fontSize: 10 },
+        inRange: { color: [colors.accentSoft, colors.accent] },
       },
       series: [
         {
@@ -135,13 +137,13 @@ export function WorldMapChart({ items, height = 260 }: { items: CountryDatum[]; 
             [180, -56],
           ],
           itemStyle: {
-            areaColor: dark ? "#191926" : "#eceef4",
-            borderColor: dark ? "#10101c" : "#ffffff",
+            areaColor: colors.track,
+            borderColor: colors.surface,
             borderWidth: 0.5,
           },
           emphasis: {
             label: { show: false },
-            itemStyle: { areaColor: "#20d2ff" },
+            itemStyle: { areaColor: colors.accentHover },
           },
           select: { disabled: true },
           data: mapped.map((i) => ({ name: i.label, value: i.count })),
@@ -158,35 +160,39 @@ export function WorldMapChart({ items, height = 260 }: { items: CountryDatum[]; 
   }, [items, names, theme]);
 
   if (failed) {
-    return <p className="text-xs text-muted">Map data unavailable.</p>;
-  }
-  if (!names) {
     return (
-      <div className="animate-pulse rounded-lg bg-surface" style={{ width: "100%", height }} />
+      <div className="flex h-24 items-center justify-center gap-2 rounded-xl border border-dashed border-border-strong bg-bg text-sm text-text-secondary">
+        <Icon name="globe" size={16} />
+        Map data unavailable
+      </div>
     );
   }
-  return <div ref={ref} style={{ width: "100%", height }} />;
+  if (!names) {
+    return <div className="animate-pulse rounded-xl bg-track" style={{ width: "100%", height }} />;
+  }
+  return <div ref={ref} role="img" aria-label="World map of clicks by country" style={{ width: "100%", height }} />;
 }
 
-/** Compact ranked list shown beneath the map, including "Unknown". */
+/** Ranked list shown beneath the map, including "Unknown". */
 export function CountryList({ items, names }: { items: CountryDatum[]; names?: NameLookup }) {
   const total = items.reduce((s, i) => s + i.count, 0);
   return (
-    <ul className="space-y-1.5">
-      {items.slice(0, 6).map((item) => (
-        <li key={item.label} className="flex items-center justify-between gap-2 text-xs">
-          <span className="flex min-w-0 items-center gap-2">
-            <span className="font-mono text-[10px] font-semibold text-muted w-6 shrink-0">
-              {item.label === "Unknown" ? "??" : item.label}
-            </span>
-            <span className="truncate">{names?.[item.label] ?? item.label}</span>
-          </span>
-          <span className="shrink-0 tabular-nums text-muted">
-            {item.count.toLocaleString()}
-            {total > 0 && ` (${Math.round((item.count / total) * 100)}%)`}
-          </span>
-        </li>
-      ))}
+    <ul className="m-0 flex list-none flex-col gap-4 p-0">
+      {items.slice(0, 6).map((item) => {
+        const pct = total > 0 ? Math.round((item.count / total) * 100) : 0;
+        const name = names?.[item.label] ?? item.label;
+        return (
+          <li key={item.label} className="flex flex-col gap-1.5">
+            <div className="flex justify-between gap-3 text-sm">
+              <span className="truncate font-medium">{name}</span>
+              <span className="shrink-0 tabular-nums text-text-secondary">
+                {item.count.toLocaleString()} · {pct}%
+              </span>
+            </div>
+            <ProgressBar label={`${name} share of clicks`} value={pct} />
+          </li>
+        );
+      })}
     </ul>
   );
 }

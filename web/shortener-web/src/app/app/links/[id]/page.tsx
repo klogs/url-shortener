@@ -3,16 +3,21 @@
 import { useEffect, useRef, useState, use } from "react";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
 import * as echarts from "echarts/core";
-import { LineChart, BarChart, PieChart } from "echarts/charts";
-import {
-  GridComponent, TooltipComponent, TitleComponent, LegendComponent,
-} from "echarts/components";
+import { LineChart } from "echarts/charts";
+import { GridComponent, TooltipComponent } from "echarts/components";
 import { CanvasRenderer } from "echarts/renderers";
 import { useTheme } from "@/components/ThemeProvider";
-import { BrowserIcon, BROWSER_COLORS } from "@/components/BrowserIcon";
+import { BrowserIcon } from "@/components/BrowserIcon";
 import { WorldMapChart, CountryList, useCountryNames } from "@/components/charts/WorldMapChart";
+import { readChartTheme } from "@/lib/chartTheme";
+import {
+  announceLinksChanged,
+  hostForDomain,
+  shortUrl,
+  useCopy,
+  useTenantDomains,
+} from "@/lib/shortLinks";
 import {
   getLink,
   updateLink,
@@ -29,19 +34,39 @@ import {
   type GeoRouteDto,
   type LinkAnalytics,
 } from "@/lib/api";
+import { BackLink, PageHeader } from "@/components/ui/PageHeader";
+import { Button, ButtonLink } from "@/components/ui/Button";
+import { Card, CardHeader, EmptyState, PageStatus } from "@/components/ui/Card";
+import { Field, Input, MonoInput, Notice } from "@/components/ui/Form";
+import { Icon } from "@/components/ui/Icon";
+import { ProgressBar } from "@/components/ui/ProgressBar";
+import { ShortLinkText } from "@/components/ui/ShortLink";
+import { Badge, LinkStatusPill } from "@/components/ui/StatusPill";
 
-echarts.use([LineChart, BarChart, PieChart, GridComponent, TooltipComponent, TitleComponent, LegendComponent, CanvasRenderer]);
+echarts.use([LineChart, GridComponent, TooltipComponent, CanvasRenderer]);
 
 const BASE = process.env.BACKEND_API_URL ?? "";
 
+/** Two cards per row on wide screens, one below ~740px of content width. */
+const PAIR = "grid grid-cols-[repeat(auto-fit,minmax(min(340px,100%),1fr))] items-start gap-4";
+
 interface PageParams {
   id: string;
+}
+
+// datetime-local works in local time without a zone; convert from ISO (UTC).
+function toLocalInput(iso: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
 export default function LinkDetailPage({ params }: { params: Promise<PageParams> }) {
   const { id } = use(params);
   const { data: session, status } = useSession();
   const router = useRouter();
+  const domains = useTenantDomains();
+  const { copied, copy } = useCopy();
 
   const [link, setLink] = useState<LinkDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -89,23 +114,21 @@ export default function LinkDetailPage({ params }: { params: Promise<PageParams>
       listVariants(token, id).catch(() => [] as VariantDto[]),
       listGeoRoutes(token, id).catch(() => [] as GeoRouteDto[]),
       getLinkAnalytics(token, id, 30).catch(() => null),
-    ]).then(([linkData, variantData, geoData, analyticsData]) => {
-      if (!linkData) {
-        setNotFound(true);
-      } else {
-        setLink(linkData);
-        setDestUrl(linkData.destinationUrl);
-        setTitle(linkData.title ?? "");
-        setExpiresAt(
-          linkData.expiresAt
-            ? new Date(linkData.expiresAt).toISOString().slice(0, 16)
-            : ""
-        );
-        setVariants(variantData);
-        setGeoRoutes(geoData);
-        setAnalytics(analyticsData);
-      }
-    }).finally(() => setLoading(false));
+    ])
+      .then(([linkData, variantData, geoData, analyticsData]) => {
+        if (!linkData) {
+          setNotFound(true);
+        } else {
+          setLink(linkData);
+          setDestUrl(linkData.destinationUrl);
+          setTitle(linkData.title ?? "");
+          setExpiresAt(toLocalInput(linkData.expiresAt));
+          setVariants(variantData);
+          setGeoRoutes(geoData);
+          setAnalytics(analyticsData);
+        }
+      })
+      .finally(() => setLoading(false));
   }, [id, token, status]);
 
   // Load QR code on demand
@@ -130,13 +153,14 @@ export default function LinkDetailPage({ params }: { params: Promise<PageParams>
     setSaving(true);
     setSaveError(null);
     try {
+      const expiresIso = expiresAt ? new Date(expiresAt).toISOString() : null;
       await updateLink(token, id, {
         destinationUrl: destUrl,
         title: title || undefined,
-        expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
+        expiresAt: expiresIso,
         redirectType: link.redirectType,
       });
-      setLink({ ...link, destinationUrl: destUrl, title: title || null, expiresAt: expiresAt ? expiresAt : null });
+      setLink({ ...link, destinationUrl: destUrl, title: title || null, expiresAt: expiresIso });
       setEditing(false);
     } catch (err: unknown) {
       setSaveError((err as { message?: string }).message ?? "Save failed.");
@@ -145,11 +169,23 @@ export default function LinkDetailPage({ params }: { params: Promise<PageParams>
     }
   }
 
+  function cancelEdit() {
+    if (link) {
+      setDestUrl(link.destinationUrl);
+      setTitle(link.title ?? "");
+      setExpiresAt(toLocalInput(link.expiresAt));
+    }
+    setEditing(false);
+    setSaveError(null);
+  }
+
   async function handleDelete() {
     if (!token) return;
     setDeleting(true);
     try {
       await deleteLink(token, id);
+      // Lets the top bar's plan badge pick up the freed quota.
+      announceLinksChanged();
       router.push("/app/links");
     } catch {
       setDeleting(false);
@@ -182,7 +218,7 @@ export default function LinkDetailPage({ params }: { params: Promise<PageParams>
   }
 
   async function handleAddGeoRoute() {
-    if (!token || !newGeoCode || !newGeoUrl) return;
+    if (!token || newGeoCode.length !== 2 || !newGeoUrl) return;
     setGeoError(null);
     try {
       const r = await createGeoRoute(token, id, {
@@ -204,534 +240,548 @@ export default function LinkDetailPage({ params }: { params: Promise<PageParams>
   }
 
   if (loading || status === "loading") {
-    return <div className="py-16 text-center text-sm text-zinc-400">Loading…</div>;
+    return <PageStatus>Loading…</PageStatus>;
   }
 
   if (notFound || !link) {
     return (
-      <div className="max-w-2xl space-y-4">
-        <h1 className="text-2xl font-semibold">Link not found</h1>
-        <Link href="/app/links" className="text-sm text-zinc-500 hover:underline">
-          ← Back to links
-        </Link>
-      </div>
+      <>
+        <BackLink href="/app/links">Links</BackLink>
+        <PageHeader title="Link not found" description="It may have been deleted." />
+      </>
     );
   }
 
+  const host = hostForDomain(domains, link.domainId);
+
   return (
-    <div className="max-w-2xl space-y-8">
-      {/* Header */}
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <Link href="/app/links" className="text-xs text-zinc-500 hover:underline">
-            ← Links
-          </Link>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight font-mono">
-            {link.shortCode}
-          </h1>
-          <div className="mt-1 flex items-center gap-2">
-            <StatusBadge status={link.status} />
-            {link.isAbTest && <Chip color="purple">A/B</Chip>}
-            {link.hasGeoRoutes && <Chip color="blue">Geo</Chip>}
-            <span className="text-xs text-zinc-400">
-              {link.clickCountSnapshot.toLocaleString()} clicks
+    <>
+      <BackLink href="/app/links">Links</BackLink>
+
+      {/* Header card */}
+      <Card as="div" padded className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex min-w-0 flex-col gap-2.5">
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="m-0 min-w-0 break-all text-[22px] tracking-[-0.02em] sm:text-[30px]">
+              <ShortLinkText host={host} code={link.shortCode} />
+            </h1>
+            <LinkStatusPill status={link.status} />
+            {link.isAbTest && <Badge tone="accent">A/B</Badge>}
+            {link.hasGeoRoutes && <Badge tone="accent">Geo</Badge>}
+          </div>
+          <div className="flex flex-wrap gap-4 text-sm text-text-secondary">
+            <span className="inline-flex items-center gap-1.5">
+              <Icon name="chart" size={15} />
+              {link.clickCountSnapshot.toLocaleString()}{" "}
+              {link.clickCountSnapshot === 1 ? "click" : "clicks"}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <Icon name="clock" size={15} />
+              {link.expiresAt
+                ? `Expires ${new Date(link.expiresAt).toLocaleString([], {
+                    dateStyle: "short",
+                    timeStyle: "short",
+                  })}`
+                : "Never expires"}
             </span>
           </div>
         </div>
 
-        <div className="flex gap-2 shrink-0">
-          <button
-            onClick={() => { loadQr(); }}
-            className="rounded-lg border border-zinc-200 dark:border-zinc-700 px-3 py-1.5 text-xs
-              font-medium hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors"
-          >
-            QR
-          </button>
-          {!confirmDelete ? (
-            <button
-              onClick={() => setConfirmDelete(true)}
-              className="rounded-lg border border-red-200 dark:border-red-900 px-3 py-1.5 text-xs
-                font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950 transition-colors"
+        <div className="flex flex-wrap gap-2.5">
+          {host && (
+            <Button
+              variant="secondary"
+              icon={copied ? "check" : "copy"}
+              onClick={() => copy(shortUrl(host, link.shortCode))}
             >
+              {copied ? "Copied" : "Copy"}
+            </Button>
+          )}
+          <Button variant="secondary" icon="qr" onClick={loadQr} disabled={qrLoading}>
+            QR code
+          </Button>
+          {!confirmDelete ? (
+            <Button variant="danger" icon="trash" onClick={() => setConfirmDelete(true)}>
               Delete
-            </button>
+            </Button>
           ) : (
-            <div className="flex gap-1">
-              <button
-                onClick={handleDelete}
-                disabled={deleting}
-                className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-medium text-white
-                  hover:bg-red-700 disabled:opacity-50 transition-colors"
-              >
-                {deleting ? "Deleting…" : "Confirm"}
-              </button>
-              <button
-                onClick={() => setConfirmDelete(false)}
-                className="rounded-lg border border-zinc-200 dark:border-zinc-700 px-3 py-1.5 text-xs
-                  font-medium hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors"
-              >
+            <>
+              <Button variant="dangerSolid" icon="trash" onClick={handleDelete} disabled={deleting}>
+                {deleting ? "Deleting…" : "Confirm delete"}
+              </Button>
+              <Button variant="secondary" onClick={() => setConfirmDelete(false)}>
                 Cancel
-              </button>
-            </div>
+              </Button>
+            </>
           )}
         </div>
-      </div>
+      </Card>
 
       {/* QR code */}
       {(qrUrl || qrLoading) && (
-        <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-6">
-          <h2 className="text-sm font-semibold mb-4">QR Code</h2>
-          {qrLoading ? (
-            <p className="text-sm text-zinc-400">Generating…</p>
-          ) : qrUrl ? (
-            <div className="flex items-center gap-6">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={qrUrl} alt="QR code" className="h-32 w-32 dark:invert" />
-              <a
-                href={qrUrl}
-                download={`qr-${link.shortCode}.svg`}
-                className="text-xs font-medium underline text-zinc-500 hover:text-zinc-900 dark:hover:text-white"
-              >
-                Download SVG
-              </a>
-            </div>
-          ) : null}
-        </div>
+        <Card>
+          <CardHeader title="QR code" />
+          <div className="px-6 py-5">
+            {qrLoading ? (
+              <p className="m-0 text-sm text-text-secondary">Generating…</p>
+            ) : qrUrl ? (
+              <div className="flex flex-wrap items-center gap-6">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={qrUrl} alt={`QR code for ${link.shortCode}`} className="h-32 w-32 dark:invert" />
+                <ButtonLink
+                  href={qrUrl}
+                  download={`qr-${link.shortCode}.svg`}
+                  variant="secondary"
+                  icon="download"
+                >
+                  Download SVG
+                </ButtonLink>
+              </div>
+            ) : null}
+          </div>
+        </Card>
       )}
 
-      {/* Edit form */}
-      <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-6 space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold">Link settings</h2>
-          {!editing && (
-            <button
-              onClick={() => setEditing(true)}
-              className="text-xs font-medium text-zinc-500 hover:text-zinc-900 dark:hover:text-white transition-colors"
+      <div className={PAIR}>
+        {/* Link settings */}
+        <Card>
+          <CardHeader
+            title="Link settings"
+            action={
+              !editing && (
+                <Button variant="secondary" icon="edit" onClick={() => setEditing(true)}>
+                  Edit
+                </Button>
+              )
+            }
+          />
+          {editing ? (
+            <form
+              className="flex flex-col gap-4 p-6"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleSave();
+              }}
             >
-              Edit
-            </button>
+              <Field label="Destination URL" htmlFor="edit-destination">
+                <MonoInput
+                  id="edit-destination"
+                  type="url"
+                  required
+                  value={destUrl}
+                  onChange={(e) => setDestUrl(e.target.value)}
+                />
+              </Field>
+              <Field label="Title" htmlFor="edit-title">
+                <Input
+                  id="edit-title"
+                  type="text"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="Optional"
+                />
+              </Field>
+              <Field label="Expires at" htmlFor="edit-expires" hint="Empty = never expires">
+                <Input
+                  id="edit-expires"
+                  type="datetime-local"
+                  value={expiresAt}
+                  onChange={(e) => setExpiresAt(e.target.value)}
+                />
+              </Field>
+              {saveError && <Notice tone="danger">{saveError}</Notice>}
+              <div className="flex gap-2.5 pt-1">
+                <Button type="submit" disabled={saving}>
+                  {saving ? "Saving…" : "Save"}
+                </Button>
+                <Button variant="secondary" onClick={cancelEdit}>
+                  Cancel
+                </Button>
+              </div>
+            </form>
+          ) : (
+            <dl className="m-0 px-6 pt-1 pb-3">
+              <Row label="Destination">
+                <a
+                  href={link.destinationUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={link.destinationUrl}
+                  className="block truncate font-mono text-[13px] text-accent hover:text-accent-hover"
+                >
+                  {link.destinationUrl}
+                </a>
+              </Row>
+              <Row label="Title">
+                {link.title ?? <span className="text-text-tertiary">Not set</span>}
+              </Row>
+              <Row label="Redirect type">
+                <span className="rounded-md bg-track px-2 py-[3px] font-mono text-[13px]">
+                  {link.redirectType}
+                </span>
+              </Row>
+              <Row label="Expires">
+                {link.expiresAt ? new Date(link.expiresAt).toLocaleString() : "Never"}
+              </Row>
+              <Row label="Created" last>
+                {new Date(link.createdAtUtc).toLocaleString()}
+              </Row>
+            </dl>
           )}
-        </div>
+        </Card>
 
-        {editing ? (
-          <div className="space-y-3">
-            <Field label="Destination URL">
-              <input
-                type="url"
-                value={destUrl}
-                onChange={(e) => setDestUrl(e.target.value)}
-                className={inputCls}
-              />
-            </Field>
-            <Field label="Title">
-              <input
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="Optional"
-                className={inputCls}
-              />
-            </Field>
-            <Field label="Expires at">
-              <input
-                type="datetime-local"
-                value={expiresAt}
-                onChange={(e) => setExpiresAt(e.target.value)}
-                className={inputCls}
-              />
-            </Field>
-            {saveError && <p className="text-xs text-red-600">{saveError}</p>}
-            <div className="flex gap-2 pt-1">
-              <button
-                onClick={handleSave}
-                disabled={saving}
-                className="rounded-lg bg-zinc-900 dark:bg-white px-4 py-2 text-xs font-medium
-                  text-white dark:text-zinc-900 hover:bg-zinc-700 dark:hover:bg-zinc-200
-                  disabled:opacity-50 transition-colors"
-              >
-                {saving ? "Saving…" : "Save"}
-              </button>
-              <button
-                onClick={() => { setEditing(false); setSaveError(null); }}
-                className="rounded-lg border border-zinc-200 dark:border-zinc-700 px-4 py-2
-                  text-xs font-medium hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors"
-              >
-                Cancel
-              </button>
-            </div>
+        {/* Clicks */}
+        <Card>
+          <CardHeader
+            title={`Clicks — last ${analytics?.days ?? 30} days`}
+            action={
+              analytics && (
+                <span className="font-display text-[22px] font-extrabold tabular-nums">
+                  {analytics.total.toLocaleString()}{" "}
+                  <span className="font-sans text-sm font-medium text-text-secondary">total</span>
+                </span>
+              )
+            }
+          />
+          <div className="px-5 pt-4 pb-2">
+            {analytics ? (
+              <ClicksLineChart series={analytics.series} total={analytics.total} />
+            ) : (
+              <EmptyState icon="chart" className="py-4">
+                Analytics are unavailable right now.
+              </EmptyState>
+            )}
           </div>
-        ) : (
-          <dl className="space-y-2 text-sm">
-            <Row label="Destination" value={link.destinationUrl} mono={false} href={link.destinationUrl} />
-            {link.title && <Row label="Title" value={link.title} />}
-            <Row label="Redirect type" value={String(link.redirectType)} />
-            <Row
-              label="Expires"
-              value={link.expiresAt ? new Date(link.expiresAt).toLocaleString() : "Never"}
-            />
-            <Row label="Created" value={new Date(link.createdAtUtc).toLocaleString()} />
-          </dl>
-        )}
+        </Card>
       </div>
 
-      {/* Analytics */}
       {analytics && (
-        <div className="space-y-4">
-          <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold">Clicks — last {analytics.days} days</h2>
-              <span className="text-sm font-semibold tabular-nums">
-                {analytics.total.toLocaleString()} total
-              </span>
+        <div className={PAIR}>
+          <Card>
+            <CardHeader title="Countries" />
+            <div className="flex flex-col gap-4 px-6 py-5">
+              {analytics.countries.length > 0 ? (
+                <CountriesCard items={analytics.countries} />
+              ) : (
+                <EmptyState icon="globe">No country data yet.</EmptyState>
+              )}
             </div>
-            <ClicksLineChart series={analytics.series} />
-          </div>
-
-          {analytics.countries.length > 0 && (
-            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-6 space-y-4">
-              <h3 className="text-xs font-semibold text-zinc-600 dark:text-zinc-400 uppercase tracking-wide">
-                Countries
-              </h3>
-              <CountriesCard items={analytics.countries} />
+          </Card>
+          <Card>
+            <CardHeader title="Browsers" />
+            <div className="flex flex-col gap-4 px-6 py-5">
+              {analytics.browsers.length > 0 ? (
+                <BrowserBreakdown items={analytics.browsers} />
+              ) : (
+                <EmptyState icon="chart">No browser data yet.</EmptyState>
+              )}
             </div>
-          )}
-
-          {analytics.browsers.length > 0 && (
-            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-6">
-              <h3 className="text-xs font-semibold mb-3 text-zinc-600 dark:text-zinc-400 uppercase tracking-wide">
-                Browsers
-              </h3>
-              <BrowserBreakdown items={analytics.browsers} />
-            </div>
-          )}
+          </Card>
         </div>
       )}
 
-      {/* A/B variants */}
-      <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-6 space-y-4">
-        <h2 className="text-sm font-semibold">
-          A/B Variants{" "}
-          <span className="font-normal text-zinc-400">({variants.length})</span>
-        </h2>
-
-        {variants.length > 0 && (
-          <table className="w-full text-xs">
-            <thead>
-              <tr className="text-left text-zinc-500">
-                <th className="pb-2 font-medium">Label</th>
-                <th className="pb-2 font-medium">URL</th>
-                <th className="pb-2 font-medium text-right">Weight</th>
-                <th className="pb-2" />
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
-              {variants.map((v) => (
-                <tr key={v.id}>
-                  <td className="py-2 font-medium">{v.label}</td>
-                  <td className="py-2 max-w-xs truncate text-zinc-500">{v.destinationUrl}</td>
-                  <td className="py-2 text-right">{v.weight}</td>
-                  <td className="py-2 text-right">
-                    <button
+      <div className={PAIR}>
+        {/* A/B variants */}
+        <Card>
+          <CardHeader
+            title="A/B variants"
+            subtitle="Split traffic between destinations"
+            action={<Badge>{variants.length}</Badge>}
+          />
+          <div className="flex flex-col gap-4 px-6 py-5">
+            {variants.length === 0 ? (
+              <EmptyState icon="split">
+                No variants yet — all clicks go to the main destination.
+              </EmptyState>
+            ) : (
+              <ul className="m-0 flex list-none flex-col p-0">
+                {variants.map((v) => (
+                  <li
+                    key={v.id}
+                    className="flex items-center gap-3 border-b border-border-subtle py-2.5 text-sm last:border-b-0"
+                  >
+                    <span className="shrink-0 font-semibold">{v.label}</span>
+                    <span
+                      className="min-w-0 flex-1 truncate font-mono text-[13px] text-text-nav"
+                      title={v.destinationUrl}
+                    >
+                      {v.destinationUrl}
+                    </span>
+                    <Badge>Weight {v.weight}</Badge>
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      aria-label={`Remove variant ${v.label}`}
                       onClick={() => handleDeleteVariant(v.id)}
-                      className="text-red-500 hover:text-red-700 text-xs"
                     >
                       Remove
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
 
-        <div className="space-y-2 pt-2 border-t border-zinc-100 dark:border-zinc-800">
-          <p className="text-xs font-medium text-zinc-500">Add variant</p>
-          <div className="grid grid-cols-3 gap-2">
-            <input
-              placeholder="Label"
-              value={newVariantLabel}
-              onChange={(e) => setNewVariantLabel(e.target.value)}
-              className={inputCls}
-            />
-            <input
-              placeholder="Destination URL"
-              value={newVariantUrl}
-              onChange={(e) => setNewVariantUrl(e.target.value)}
-              className={inputCls}
-            />
-            <div className="flex gap-2">
-              <input
-                type="number"
-                min={1}
-                max={100}
-                placeholder="Weight"
-                value={newVariantWeight}
-                onChange={(e) => setNewVariantWeight(Number(e.target.value))}
-                className={`${inputCls} w-20`}
-              />
-              <button
-                onClick={handleAddVariant}
+            <form
+              className="flex flex-wrap items-end gap-2.5"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleAddVariant();
+              }}
+            >
+              <Field label="Label" htmlFor="variant-label" className="flex-[1_1_110px]">
+                <Input
+                  id="variant-label"
+                  placeholder="Variant B"
+                  value={newVariantLabel}
+                  onChange={(e) => setNewVariantLabel(e.target.value)}
+                />
+              </Field>
+              <Field label="Destination URL" htmlFor="variant-url" className="flex-[2_1_200px]">
+                <MonoInput
+                  id="variant-url"
+                  type="url"
+                  placeholder="https://example.com/variant-b"
+                  value={newVariantUrl}
+                  onChange={(e) => setNewVariantUrl(e.target.value)}
+                />
+              </Field>
+              <Field label="Weight" htmlFor="variant-weight" className="w-[84px]">
+                <Input
+                  id="variant-weight"
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={newVariantWeight}
+                  onChange={(e) => setNewVariantWeight(Number(e.target.value))}
+                />
+              </Field>
+              <Button
+                type="submit"
+                icon="plus"
                 disabled={!newVariantLabel || !newVariantUrl}
-                className="rounded-lg bg-zinc-900 dark:bg-white px-3 py-1.5 text-xs font-medium
-                  text-white dark:text-zinc-900 disabled:opacity-40 hover:bg-zinc-700 dark:hover:bg-zinc-200 transition-colors"
               >
                 Add
-              </button>
-            </div>
+              </Button>
+            </form>
+            {variantError && <Notice tone="danger">{variantError}</Notice>}
           </div>
-          {variantError && <p className="text-xs text-red-600">{variantError}</p>}
-        </div>
-      </div>
+        </Card>
 
-      {/* Geo routes */}
-      <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-6 space-y-4">
-        <h2 className="text-sm font-semibold">
-          Geo Routes{" "}
-          <span className="font-normal text-zinc-400">({geoRoutes.length})</span>
-        </h2>
-
-        {geoRoutes.length > 0 && (
-          <table className="w-full text-xs table-fixed">
-            <colgroup>
-              <col className="w-14" />
-              <col />
-              <col className="w-16" />
-            </colgroup>
-            <thead>
-              <tr className="text-left text-zinc-500">
-                <th className="pb-2 font-medium">CC</th>
-                <th className="pb-2 font-medium">URL</th>
-                <th className="pb-2" />
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
-              {geoRoutes.map((r) => (
-                <tr key={r.id}>
-                  <td className="py-2 font-mono font-medium">{r.countryCode}</td>
-                  <td className="py-2 truncate text-zinc-500">{r.destinationUrl}</td>
-                  <td className="py-2 text-right">
-                    <button
+        {/* Geo routes */}
+        <Card>
+          <CardHeader
+            title="Geo routes"
+            subtitle="Send visitors to a destination by country"
+            action={<Badge>{geoRoutes.length}</Badge>}
+          />
+          <div className="flex flex-col gap-4 px-6 py-5">
+            {geoRoutes.length === 0 ? (
+              <EmptyState icon="pin">
+                No geo routes yet — every country uses the main destination.
+              </EmptyState>
+            ) : (
+              <ul className="m-0 flex list-none flex-col p-0">
+                {geoRoutes.map((r) => (
+                  <li
+                    key={r.id}
+                    className="flex items-center gap-3 border-b border-border-subtle py-2.5 text-sm last:border-b-0"
+                  >
+                    <span className="shrink-0 rounded-md bg-track px-2 py-[3px] font-mono text-[13px] font-medium">
+                      {r.countryCode}
+                    </span>
+                    <span
+                      className="min-w-0 flex-1 truncate font-mono text-[13px] text-text-nav"
+                      title={r.destinationUrl}
+                    >
+                      {r.destinationUrl}
+                    </span>
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      aria-label={`Remove geo route ${r.countryCode}`}
                       onClick={() => handleDeleteGeoRoute(r.id)}
-                      className="text-red-500 hover:text-red-700 text-xs"
                     >
                       Remove
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
 
-        <div className="space-y-2 pt-2 border-t border-zinc-100 dark:border-zinc-800">
-          <p className="text-xs font-medium text-zinc-500">Add geo route</p>
-          <div className="flex gap-2">
-            <input
-              placeholder="US"
-              maxLength={2}
-              value={newGeoCode}
-              onChange={(e) => setNewGeoCode(e.target.value.toUpperCase())}
-              className="w-12 shrink-0 rounded-lg border border-zinc-200 dark:border-zinc-700
-                bg-white dark:bg-zinc-900 px-2 py-1.5 text-sm uppercase font-mono text-center
-                focus:outline-none focus:ring-2 focus:ring-zinc-400 dark:focus:ring-zinc-500"
-            />
-            <input
-              placeholder="https://example.com/destination"
-              value={newGeoUrl}
-              onChange={(e) => setNewGeoUrl(e.target.value)}
-              className="flex-1 min-w-0 rounded-lg border border-zinc-200 dark:border-zinc-700
-                bg-white dark:bg-zinc-900 px-3 py-1.5 text-sm
-                focus:outline-none focus:ring-2 focus:ring-zinc-400 dark:focus:ring-zinc-500"
-            />
-            <button
-              onClick={handleAddGeoRoute}
-              disabled={newGeoCode.length !== 2 || !newGeoUrl}
-              className="rounded-lg bg-zinc-900 dark:bg-white px-3 py-1.5 text-xs font-medium
-                text-white dark:text-zinc-900 disabled:opacity-40 hover:bg-zinc-700 dark:hover:bg-zinc-200 transition-colors"
+            <form
+              className="flex flex-wrap items-end gap-2.5"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleAddGeoRoute();
+              }}
             >
-              Add
-            </button>
+              <Field label="Country" htmlFor="geo-country" className="w-[84px]">
+                <MonoInput
+                  id="geo-country"
+                  placeholder="US"
+                  maxLength={2}
+                  value={newGeoCode}
+                  onChange={(e) => setNewGeoCode(e.target.value.toUpperCase())}
+                  className="text-center uppercase"
+                />
+              </Field>
+              <Field label="Destination URL" htmlFor="geo-url" className="flex-[1_1_220px]">
+                <MonoInput
+                  id="geo-url"
+                  type="url"
+                  placeholder="https://example.com/tr"
+                  value={newGeoUrl}
+                  onChange={(e) => setNewGeoUrl(e.target.value)}
+                />
+              </Field>
+              <Button
+                type="submit"
+                icon="plus"
+                disabled={newGeoCode.length !== 2 || !newGeoUrl}
+              >
+                Add
+              </Button>
+            </form>
+            {geoError && <Notice tone="danger">{geoError}</Notice>}
           </div>
-          {geoError && <p className="text-xs text-red-600">{geoError}</p>}
-        </div>
+        </Card>
       </div>
-    </div>
+    </>
   );
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-const inputCls =
-  "rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 " +
-  "px-3 py-1.5 text-sm w-full focus:outline-none focus:ring-2 focus:ring-zinc-400 dark:focus:ring-zinc-500";
-
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <label className="mb-1 block text-xs font-medium text-zinc-500">{label}</label>
-      {children}
-    </div>
-  );
-}
-
 function Row({
   label,
-  value,
-  mono = true,
-  href,
+  last = false,
+  children,
 }: {
   label: string;
-  value: string;
-  mono?: boolean;
-  href?: string;
+  last?: boolean;
+  children: React.ReactNode;
 }) {
   return (
-    <div className="flex gap-4">
-      <dt className="w-28 shrink-0 text-zinc-400">{label}</dt>
-      <dd className={`min-w-0 truncate ${mono ? "font-mono" : ""}`}>
-        {href ? (
-          <a
-            href={href}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="hover:underline text-zinc-700 dark:text-zinc-300"
-          >
-            {value}
-          </a>
-        ) : (
-          <span className="text-zinc-700 dark:text-zinc-300">{value}</span>
-        )}
-      </dd>
+    <div
+      className={`grid grid-cols-[110px_minmax(0,1fr)] gap-4 py-3 text-sm sm:grid-cols-[140px_minmax(0,1fr)] ${
+        last ? "" : "border-b border-border-subtle"
+      }`}
+    >
+      <dt className="text-text-secondary">{label}</dt>
+      <dd className="m-0 min-w-0">{children}</dd>
     </div>
   );
 }
 
-function StatusBadge({ status }: { status: string }) {
-  const styles: Record<string, string> = {
-    Active: "bg-green-100 text-green-700 dark:bg-green-950 dark:text-green-400",
-    Disabled: "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400",
-    Expired: "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-400",
-    Blocked: "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-400",
-    Deleted: "bg-zinc-100 text-zinc-400 dark:bg-zinc-800 dark:text-zinc-600",
-  };
-  return (
-    <span
-      className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${styles[status] ?? styles.Disabled}`}
-    >
-      {status}
-    </span>
-  );
-}
-
-function Chip({ color, children }: { color: "purple" | "blue"; children: React.ReactNode }) {
-  const cls =
-    color === "purple"
-      ? "bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-400"
-      : "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-400";
-  return (
-    <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${cls}`}>
-      {children}
-    </span>
-  );
-}
-
-function ClicksLineChart({ series }: { series: { date: string; count: number }[] }) {
+function ClicksLineChart({
+  series,
+  total,
+}: {
+  series: { date: string; count: number }[];
+  total: number;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const { theme } = useTheme();
 
   useEffect(() => {
-    if (!ref.current || series.length === 0) { return; }
-    const dark = theme === "dark";
-    const axis = dark ? "#9a9aa8" : "#63636e";
-    const grid = dark ? "rgba(255,255,255,0.07)" : "#eceef4";
+    if (!ref.current || series.length === 0) return;
+    const colors = readChartTheme();
 
     const chart = echarts.init(ref.current, null, { renderer: "canvas" });
     chart.setOption({
       backgroundColor: "transparent",
-      grid: { top: 10, right: 10, bottom: 24, left: 36 },
+      textStyle: { fontFamily: colors.fontFamily },
+      grid: { top: 12, right: 12, bottom: 26, left: 36 },
       xAxis: {
         type: "category",
         data: series.map((p) => p.date.slice(5)),
         axisLine: { show: false },
         axisTick: { show: false },
-        axisLabel: { fontSize: 10, color: axis },
+        axisLabel: { fontSize: 11, color: colors.axis },
       },
       yAxis: {
         type: "value",
         minInterval: 1,
-        splitLine: { lineStyle: { color: grid } },
-        axisLabel: { fontSize: 10, color: axis },
+        splitLine: { lineStyle: { color: colors.grid } },
+        axisLabel: { fontSize: 11, color: colors.axis },
       },
       tooltip: {
         trigger: "axis",
-        backgroundColor: dark ? "#1b1b2b" : "#ffffff",
-        borderColor: dark ? "rgba(255,255,255,0.12)" : "rgba(16,16,28,0.12)",
-        textStyle: { color: dark ? "#f0f0f8" : "#10101c", fontSize: 12 },
+        backgroundColor: colors.surface,
+        borderColor: colors.border,
+        textStyle: { color: colors.ink, fontSize: 12 },
         formatter: (p: unknown) => {
           const params = p as { name: string; value: number }[];
           return `${params[0].name}: <b>${params[0].value}</b>`;
         },
       },
-      series: [{
-        type: "line",
-        data: series.map((p) => p.count),
-        smooth: true,
-        lineStyle: { width: 2, color: "#0d4dff" },
-        itemStyle: { color: "#0d4dff" },
-        areaStyle: { color: { type: "linear", x: 0, y: 0, x2: 0, y2: 1,
-          colorStops: [{ offset: 0, color: "rgba(13,77,255,0.28)" }, { offset: 1, color: "rgba(32,210,255,0)" }] } },
-        symbol: "circle",
-        symbolSize: series.length > 20 ? 0 : 5,
-      }],
+      series: [
+        {
+          type: "line",
+          data: series.map((p) => p.count),
+          lineStyle: { width: 2.5, color: colors.accent, join: "round" },
+          itemStyle: { color: colors.surface, borderColor: colors.accent, borderWidth: 2 },
+          areaStyle: { color: colors.accent, opacity: 0.12 },
+          symbol: "circle",
+          // Mark only the days that had clicks, like the reference chart.
+          symbolSize: (value: number) => (value > 0 ? 8 : 0),
+        },
+      ],
     });
     const ro = new ResizeObserver(() => chart.resize());
     ro.observe(ref.current);
-    return () => { chart.dispose(); ro.disconnect(); };
+    return () => {
+      chart.dispose();
+      ro.disconnect();
+    };
   }, [series, theme]);
 
   if (series.length === 0) {
-    return <p className="text-xs text-muted">No click data yet.</p>;
+    return (
+      <EmptyState icon="chart" className="py-4">
+        No click data yet.
+      </EmptyState>
+    );
   }
-  return <div ref={ref} style={{ width: "100%", height: 160 }} />;
+  return (
+    <div
+      ref={ref}
+      role="img"
+      aria-label={`Clicks per day over the last ${series.length} days: ${total.toLocaleString()} in total`}
+      style={{ width: "100%", height: 200 }}
+    />
+  );
 }
 
 /** World choropleth plus a ranked list, so exact figures stay readable. */
 function CountriesCard({ items }: { items: { label: string; count: number }[] }) {
   const names = useCountryNames();
   return (
-    <div className="space-y-4">
-      <WorldMapChart items={items} height={280} />
-      <div className="border-t border-zinc-100 dark:border-zinc-800 pt-3">
-        <CountryList items={items} names={names ?? undefined} />
-      </div>
-    </div>
+    <>
+      <WorldMapChart items={items} height={240} />
+      <CountryList items={items} names={names ?? undefined} />
+    </>
   );
 }
 
 function BrowserBreakdown({ items }: { items: { label: string; count: number }[] }) {
   const total = items.reduce((s, i) => s + i.count, 0);
   return (
-    <ul className="space-y-2.5">
+    <ul className="m-0 flex list-none flex-col gap-4 p-0">
       {items.slice(0, 8).map((item) => {
         const pct = total > 0 ? Math.round((item.count / total) * 100) : 0;
-        const color = BROWSER_COLORS[item.label] ?? "#0d4dff";
         return (
-          <li key={item.label} className="space-y-1">
-            <div className="flex items-center justify-between text-xs">
-              <span className="flex items-center gap-2 font-medium">
-                <BrowserIcon name={item.label} className="h-4 w-4" />
-                {item.label}
+          <li key={item.label} className="flex flex-col gap-1.5">
+            <div className="flex justify-between gap-3 text-sm">
+              <span className="flex min-w-0 items-center gap-2 font-medium">
+                <BrowserIcon name={item.label} className="h-4 w-4 shrink-0" />
+                <span className="truncate">{item.label}</span>
               </span>
-              <span className="tabular-nums text-muted">
-                {item.count.toLocaleString()} ({pct}%)
+              <span className="shrink-0 tabular-nums text-text-secondary">
+                {item.count.toLocaleString()} · {pct}%
               </span>
             </div>
-            <div className="h-1.5 w-full rounded-full bg-zinc-100 dark:bg-white/8 overflow-hidden">
-              <div
-                className="h-full rounded-full transition-[width] duration-500"
-                style={{ width: `${pct}%`, backgroundColor: color }}
-              />
-            </div>
+            <ProgressBar label={`${item.label} share of clicks`} value={pct} />
           </li>
         );
       })}

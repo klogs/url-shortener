@@ -3,55 +3,138 @@
 /* Class-based dark mode: `dark` on <html> activates every dark: variant. */
 @variant dark (&:where(.dark, .dark *));
 
-:root {
-  /* ── Klogs brand (theme-independent) ───────────────────────────────── */
-  --brand-ink: #10101c;
-  --brand-600: #0d4dff;
-  --brand-500: #3e6eff;
-  --brand-300: #20d2ff;
+/*
+ * ── Design tokens ──────────────────────────────────────────────────────────
+ * Single source of truth for the klo.gs look (docs/design/DESIGN-TOKENS.md).
+ * Every colour below becomes a Tailwind utility (`bg-surface`, `text-ink`,
+ * `border-border`, …); components must use those instead of literal colours.
+ * The `.dark` block further down overrides the same variables.
+ */
+@theme {
+  /* Text */
+  --color-ink: #0b1b3f;
+  --color-text-secondary: #4a5368;
+  --color-text-tertiary: #5b6478;
+  --color-text-nav: #2e3850;
+  --color-placeholder: #667085; /* design: #7a8296 (3.6–3.9:1); darkened to meet AA 4.5:1 */
 
-  /* ── Light theme ───────────────────────────────────────────────────── */
-  --background: #ffffff;
-  --foreground: #10101c;
-  --surface: #f5f6fa;
-  --surface-raised: #ffffff;
-  --border: rgba(16, 16, 28, 0.1);
-  --muted: #63636e;
-  --grid-line: #eceef4;
-}
+  /* Accent */
+  --color-accent: #2148d8;
+  --color-accent-hover: #16349f;
+  --color-accent-soft: #e7edff;
+  --color-accent-softer: #f3f6ff;
 
-.dark {
-  /* ── Dark theme ────────────────────────────────────────────────────── */
-  --background: #10101c;
-  --foreground: #f0f0f8;
-  --surface: #0a0a14;
-  --surface-raised: rgba(255, 255, 255, 0.04);
-  --border: rgba(255, 255, 255, 0.1);
-  --muted: #9a9aa8;
-  --grid-line: rgba(255, 255, 255, 0.07);
+  /* Surfaces */
+  --color-bg: #f6f7fb;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f8f9fc;
+  --color-track: #eef1f7;
+  --color-grid-line: #e9ecf3;
+
+  /* Borders */
+  --color-border: #e1e5ee;
+  --color-border-subtle: #eef1f6;
+  --color-border-strong: #cdd3e0;
+
+  /* Primary action (ink-coloured button, logo box, avatar) */
+  --color-primary: #0b1b3f;
+  --color-primary-hover: #16295a;
+  --color-on-primary: #ffffff;
+
+  /* Inverse surface: "Current plan" card, DNS record block */
+  --color-inverse: #0b1b3f;
+  --color-inverse-border: #2e4070;
+  --color-on-inverse: #ffffff;
+  --color-on-inverse-soft: #e8ecf7;
+  --color-on-ink-accent: #a9bcff;
+  --color-on-ink-muted: #c5cee6;
+
+  /* Status */
+  --color-success: #0f6b3e;
+  --color-success-bg: #e3f6ec;
+  --color-danger: #b42318;
+  --color-danger-border: #f3c9c4;
+  --color-danger-bg: #fef3f2;
+  --color-warning: #8a4b0f;
+  --color-warning-bg: #fff3e5;
+  --color-warning-bar: #d9822b;
+
+  /* Shadows */
+  --shadow-focus: 0 0 0 4px rgb(33 72 216 / 0.12);
+  --shadow-focus-lg: 0 0 0 5px rgb(33 72 216 / 0.12);
+  --shadow-bar: 0 0 0 5px rgb(33 72 216 / 0.12), 0 18px 40px -18px rgb(11 27 63 / 0.35);
+  --shadow-segment: 0 1px 3px rgb(11 27 63 / 0.15);
+  --shadow-popover: 0 12px 32px -12px rgb(11 27 63 / 0.28);
+
+  /* Radii */
+  --radius-card: 16px;
+  --radius-bar: 18px;
+  --radius-control: 10px;
+  --radius-control-sm: 8px;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-surface: var(--surface);
-  --color-raised: var(--surface-raised);
-  --color-edge: var(--border);
-  --color-muted: var(--muted);
-
-  --color-brand-ink: var(--brand-ink);
-  --color-brand-600: var(--brand-600);
-  --color-brand-500: var(--brand-500);
-  --color-brand-300: var(--brand-300);
-
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  /* next/font exposes these variables on <html> (see app/layout.tsx). */
+  --font-sans: var(--font-inter), system-ui, sans-serif;
+  --font-display: var(--font-manrope), var(--font-inter), system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: var(--font-sans), system-ui, sans-serif;
+.dark {
+  /* Text */
+  --color-ink: #e8ecf7;
+  --color-text-secondary: #a6aec6;
+  --color-text-tertiary: #949db8;
+  --color-text-nav: #c9d0e3;
+  --color-placeholder: #7d87a6;
+
+  /* Accent */
+  --color-accent: #a9bcff;
+  --color-accent-hover: #c6d3ff;
+  --color-accent-soft: #1c2a55;
+  --color-accent-softer: #172247;
+
+  /* Surfaces */
+  --color-bg: #0a0f1e;
+  --color-surface: #121a30;
+  --color-surface-muted: #162040;
+  --color-track: #1e2847;
+  --color-grid-line: #121a30;
+
+  /* Borders */
+  --color-border: #2a3557;
+  --color-border-subtle: #1f2946;
+  --color-border-strong: #3a4670;
+
+  /* Primary action */
+  --color-primary: #a9bcff;
+  --color-primary-hover: #c6d3ff;
+  --color-on-primary: #0a0f1e;
+
+  /* Inverse surface */
+  --color-inverse: #1b2748;
+  --color-inverse-border: #3a4670;
+  --color-on-inverse: #ffffff;
+  --color-on-inverse-soft: #e8ecf7;
+  --color-on-ink-accent: #a9bcff;
+  --color-on-ink-muted: #c5cee6;
+
+  /* Status */
+  --color-success: #6ee7a8;
+  --color-success-bg: #0f2e22;
+  --color-danger: #ff9b92;
+  --color-danger-border: #6b2f2f;
+  --color-danger-bg: #2c1618;
+  --color-warning: #f5c27a;
+  --color-warning-bg: #33250f;
+  --color-warning-bar: #d9822b;
+
+  /* Shadows */
+  --shadow-focus: 0 0 0 4px rgb(169 188 255 / 0.22);
+  --shadow-focus-lg: 0 0 0 5px rgb(169 188 255 / 0.22);
+  --shadow-bar: 0 0 0 5px rgb(169 188 255 / 0.22), 0 18px 40px -18px rgb(0 0 0 / 0.6);
+  --shadow-segment: 0 1px 3px rgb(0 0 0 / 0.4);
+  --shadow-popover: 0 12px 32px -12px rgb(0 0 0 / 0.7);
 }
 
 /* Keep native form controls / scrollbars in step with the active theme. */
@@ -60,4 +143,100 @@ body {
 }
 .dark {
   color-scheme: dark;
+}
+
+@layer base {
+  body {
+    background: var(--color-bg);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+  }
+
+  ::placeholder {
+    color: var(--color-placeholder);
+    opacity: 1;
+  }
+
+  /* Visible keyboard focus everywhere: accent edge plus the soft blue halo. */
+  :where(a, button, summary, [tabindex]):focus-visible {
+    outline: 1.5px solid var(--color-accent);
+    outline-offset: 2px;
+    box-shadow: var(--shadow-focus);
+  }
+
+  :where(input[type="checkbox"], input[type="radio"]) {
+    accent-color: var(--color-accent);
+  }
+}
+
+@layer components {
+  /* Public page backdrop: 48px grid. */
+  .bg-grid {
+    background-color: var(--color-bg);
+    background-image:
+      linear-gradient(var(--color-grid-line) 1px, transparent 1px),
+      linear-gradient(90deg, var(--color-grid-line) 1px, transparent 1px);
+    background-size: 48px 48px;
+  }
+
+  /* Text inputs, selects and textareas (see components/ui/Form.tsx). */
+  .field {
+    width: 100%;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-control);
+    background: var(--color-surface);
+    color: var(--color-ink);
+    font-size: 15px;
+    outline: none;
+    transition:
+      border-color 120ms,
+      box-shadow 120ms;
+  }
+  .field:focus {
+    border-color: var(--color-accent);
+    box-shadow:
+      0 0 0 0.5px var(--color-accent),
+      var(--shadow-focus);
+  }
+  .field:disabled {
+    opacity: 0.6;
+  }
+
+  /* Data table (see components/ui/DataTable.tsx). */
+  .data-table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 14px;
+  }
+  .data-table thead th {
+    text-align: left;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    color: var(--color-text-secondary);
+    background: var(--color-surface-muted);
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .data-table tbody th,
+  .data-table tbody td {
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--color-border-subtle);
+    vertical-align: middle;
+    text-align: left;
+    color: var(--color-ink);
+  }
+  .data-table tbody th {
+    font-weight: 500;
+  }
+  .data-table tbody tr:last-child > * {
+    border-bottom: 0;
+  }
+  .data-table .num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
 }

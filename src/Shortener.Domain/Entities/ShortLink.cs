@@ -32,6 +32,9 @@ public sealed class ShortLink
 
     public long ClickCountSnapshot { get; private set; }
     public int ReportCount { get; private set; }
+    // Mirror whether the link has A/B variants / geo routes, so the redirect path can skip
+    // those lookups. Kept in step by the variant and geo-route repositories, in the same
+    // transaction that adds or removes the rows.
     public bool IsAbTest { get; private set; }
     public bool HasGeoRoutes { get; private set; }
 
@@ -178,14 +181,6 @@ public sealed class ShortLink
     public void IncrementClickSnapshot() => ClickCountSnapshot++;
 
     public void IncrementReportCount() => ReportCount++;
-
-    public void EnableAbTest() => IsAbTest = true;
-
-    public void DisableAbTest() => IsAbTest = false;
-
-    public void EnableGeoRouting() => HasGeoRoutes = true;
-
-    public void DisableGeoRouting() => HasGeoRoutes = false;
 
     // Called by sweep worker when report count crosses threshold.
     public void AutoBlock(DateTimeOffset now)

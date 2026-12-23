@@ -3,17 +3,22 @@
 import { useState } from "react";
 import { useSession } from "next-auth/react";
 import { createPublicLink, type CreateLinkResult } from "@/lib/api";
+import { useCopy } from "@/lib/shortLinks";
+import { ShortenBar } from "@/components/ui/ShortenBar";
+import { Button } from "@/components/ui/Button";
+import { Notice } from "@/components/ui/Form";
+import { Icon } from "@/components/ui/Icon";
 
+/** Public shortening form: the hero bar plus its result / error feedback. */
 export default function ShortenForm() {
   const { data: session } = useSession();
   const [url, setUrl] = useState("");
   const [result, setResult] = useState<CreateLinkResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopy();
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleSubmit() {
     setError(null);
     setResult(null);
     setLoading(true);
@@ -29,79 +34,50 @@ export default function ShortenForm() {
     }
   }
 
-  async function handleCopy() {
-    if (!result) return;
-    await navigator.clipboard.writeText(result.shortUrl);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  }
-
   return (
-    <div className="rounded-xl border border-edge bg-raised p-6 shadow-sm backdrop-blur-sm">
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <div>
-          <label
-            htmlFor="url"
-            className="block text-sm font-medium text-muted mb-1"
-          >
-            Destination URL
-          </label>
-          <input
-            id="url"
-            type="url"
-            required
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            placeholder="https://example.com/very/long/url"
-            className="w-full rounded-lg border border-edge bg-background px-3 py-2.5 text-sm
-              placeholder-zinc-400 dark:placeholder-zinc-600
-              focus:outline-none focus:ring-2 focus:ring-brand-600 transition-shadow"
-          />
-        </div>
+    <div className="flex flex-col gap-3">
+      <ShortenBar
+        id="destination-url"
+        size="hero"
+        showLabel
+        placeholder="https://example.com/a-very-long-link-you-want-to-share"
+        value={url}
+        onChange={setUrl}
+        onSubmit={handleSubmit}
+        loading={loading}
+      />
 
-        <button
-          type="submit"
-          disabled={loading}
-          className="w-full rounded-lg bg-brand-600 hover:bg-brand-500 px-4 py-2.5 text-sm font-semibold text-white
-            disabled:opacity-50 transition-colors"
-        >
-          {loading ? "Shortening…" : "Shorten"}
-        </button>
-      </form>
-
-      {error && (
-        <p className="mt-4 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">
-          {error}
-        </p>
-      )}
+      {error && <Notice tone="danger">{error}</Notice>}
 
       {result && (
-        <div className="mt-4 rounded-lg border border-green-200 bg-green-50 px-4 py-3 dark:border-green-900 dark:bg-green-950">
-          <p className="text-xs font-medium text-green-700 dark:text-green-400 mb-1">
-            Your short link
-          </p>
-          <div className="flex items-center gap-2">
+        <div
+          role="status"
+          className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-card border border-border bg-surface px-5 py-4"
+        >
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-control bg-success-bg text-success">
+            <Icon name="check" />
+          </span>
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="text-xs font-semibold uppercase tracking-[0.08em] text-text-secondary">
+              Your short link
+            </span>
             <a
               href={result.shortUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex-1 truncate text-sm font-mono text-green-800 dark:text-green-300 hover:underline"
+              className="truncate font-mono text-[17px] font-medium text-ink no-underline hover:text-accent hover:underline"
             >
               {result.shortUrl}
             </a>
-            <button
-              onClick={handleCopy}
-              className="shrink-0 rounded px-2 py-1 text-xs font-medium bg-green-100 text-green-700
-                hover:bg-green-200 transition-colors dark:bg-green-900 dark:text-green-300 dark:hover:bg-green-800"
-            >
-              {copied ? "Copied!" : "Copy"}
-            </button>
+            {result.expiresAt && (
+              <span className="text-[13px] text-text-secondary">
+                Expires {new Date(result.expiresAt).toLocaleDateString()}
+              </span>
+            )}
           </div>
-          {result.expiresAt && (
-            <p className="mt-1 text-xs text-green-600 dark:text-green-500">
-              Expires {new Date(result.expiresAt).toLocaleDateString()}
-            </p>
-          )}
+          <Button variant="secondary" icon="copy" onClick={() => copy(result.shortUrl)}>
+            {copied ? "Copied!" : "Copy"}
+          </Button>
         </div>
       )}
     </div>

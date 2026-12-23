@@ -3,9 +3,9 @@
 import { useMemo } from "react";
 import { useSession } from "next-auth/react";
 import { ApiKeyManager, type ApiKeyOperations } from "@/components/ApiKeyManager";
+import { Code } from "@/components/ui/PageHeader";
 import {
   createMyApiKey,
-  deleteMyApiKey,
   listMyApiKeys,
   revokeMyApiKey,
   updateMyApiKey,
@@ -23,7 +23,6 @@ export default function ApiKeysPage() {
             create: (input) => createMyApiKey(token, input),
             update: (keyId, input) => updateMyApiKey(token, keyId, input),
             revoke: (keyId) => revokeMyApiKey(token, keyId),
-            remove: (keyId) => deleteMyApiKey(token, keyId),
           }
         : null,
     [token]
@@ -33,13 +32,11 @@ export default function ApiKeysPage() {
     <ApiKeyManager
       ops={ops}
       canEditLimits={false}
-      header={
+      title="API keys"
+      description={
         <>
-          <h1 className="text-2xl font-semibold tracking-tight">API keys</h1>
-          <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-            Create keys for programmatic access and restrict them to your IP addresses. Send the key
-            in the <span className="font-mono text-xs">X-Api-Key</span> header.
-          </p>
+          Create keys for programmatic access and restrict them to your IP addresses. Send the key
+          in the <Code>X-Api-Key</Code> header.
         </>
       }
     />

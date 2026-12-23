@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>klo.gs — Centered bar</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Manrope:wght@600;700;800&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#0B1B3F}
+a{color:#2148D8}a:hover{color:#16349F}
+input::placeholder{color:#7A8296}
+input:focus{outline:none}
+</style>
+</head>
+<body>
+<div style="width: 100%; min-height: 900px; box-sizing: border-box; background-color: #F6F7FB; background-image: linear-gradient(#E9ECF3 1px, transparent 1px), linear-gradient(90deg, #E9ECF3 1px, transparent 1px); background-size: 48px 48px; display: flex; flex-direction: column; align-items: center">
+  <header style="width: 100%; max-width: 1160px; box-sizing: border-box; padding: 28px 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px">
+    <a href="https://klo.gs/" style="display: flex; align-items: center; gap: 10px; text-decoration: none; color: #0B1B3F">
+      <span style="width: 36px; height: 36px; border-radius: 10px; background: #0B1B3F; display: flex; align-items: center; justify-content: center">
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"></path><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"></path></svg>
+      </span>
+      <span style="font-family: Manrope, sans-serif; font-weight: 800; font-size: 22px; letter-spacing: -0.02em">klo.gs</span>
+      <span style="font-size: 13px; color: #5B6478; padding-left: 10px; border-left: 1px solid #D5DAE5">by klogs</span>
+    </a>
+    <a href="https://klo.gs/app" style="font-size: 15px; font-weight: 600; text-decoration: none; color: #0B1B3F; padding: 11px 20px; border: 1px solid #CDD3E0; border-radius: 10px; background: #FFFFFF">Sign in</a>
+  </header>
+
+  <main style="width: 100%; max-width: 880px; box-sizing: border-box; padding: 72px 24px 64px; display: flex; flex-direction: column; align-items: center; gap: 28px; text-align: center">
+    <span style="display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: #2148D8; background: #E7EDFF; padding: 7px 14px; border-radius: 999px">
+      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"></path></svg>
+      Fast &amp; reliable link shortening
+    </span>
+    <h1 style="margin: 0; font-family: Manrope, sans-serif; font-weight: 800; font-size: 60px; line-height: 1.05; letter-spacing: -0.035em; color: #0B1B3F">Shorten your links in seconds</h1>
+    <p style="margin: 0; font-size: 19px; line-height: 1.55; color: #4A5368; max-width: 560px">Paste any URL below to get a short link instantly — no sign-up needed.</p>
+
+    <form style="width: 100%; margin-top: 12px; display: flex; flex-direction: column; gap: 10px; text-align: left">
+      <label for="dest-a" style="font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #4A5368; padding-left: 4px">Destination URL</label>
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px; background: #FFFFFF; border: 1.5px solid #2148D8; border-radius: 18px; padding: 10px 10px 10px 22px; box-shadow: 0 0 0 5px rgba(33, 72, 216, 0.12), 0 18px 40px -18px rgba(11, 27, 63, 0.35)">
+        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2148D8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18"></path><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18"></path></svg>
+        <input id="dest-a" type="url" placeholder="https://example.com/a-very-long-link-you-want-to-share" style="flex: 1 1 240px; min-width: 0; border: 0; background: transparent; font-family: 'JetBrains Mono', monospace; font-size: 17px; color: #0B1B3F; padding: 16px 0">
+        <button type="submit" style="display: inline-flex; align-items: center; gap: 10px; border: 0; cursor: pointer; background: #0B1B3F; color: #FFFFFF; font-family: Inter, sans-serif; font-weight: 600; font-size: 17px; padding: 0 26px; height: 56px; border-radius: 12px">
+          Shorten
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"></path><path d="m13 6 6 6-6 6"></path></svg>
+        </button>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; padding: 6px 4px 0; font-size: 14px; color: #4A5368">
+        <span style="display: inline-flex; align-items: center; gap: 8px">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#4A5368" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
+          Free links expire after 7 days.
+        </span>
+        <span><a href="https://klo.gs/app" style="font-weight: 600">Sign in</a> for permanent links, analytics and custom domains</span>
+      </div>
+    </form>
+  </main>
+
+  <section aria-label="With an account" style="width: 100%; max-width: 1000px; box-sizing: border-box; padding: 0 24px 72px; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px">
+    <div style="background: #FFFFFF; border: 1px solid #E1E5EE; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 10px">
+      <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#2148D8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8h1a4 4 0 0 1 0 8h-1"></path><path d="M6 16H5a4 4 0 0 1 0-8h1"></path><path d="M8 12h8"></path></svg>
+      <div style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 18px">Permanent links</div>
+      <div style="font-size: 15px; line-height: 1.5; color: #4A5368">Links that never expire, managed from one place.</div>
+    </div>
+    <div style="background: #FFFFFF; border: 1px solid #E1E5EE; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 10px">
+      <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#2148D8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"></path><path d="M7 15l4-4 3 3 5-6"></path></svg>
+      <div style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 18px">Analytics</div>
+      <div style="font-size: 15px; line-height: 1.5; color: #4A5368">See how every short link performs.</div>
+    </div>
+    <div style="background: #FFFFFF; border: 1px solid #E1E5EE; border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 10px">
+      <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#2148D8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18"></path><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18"></path></svg>
+      <div style="font-family: Manrope, sans-serif; font-weight: 700; font-size: 18px">Custom domains</div>
+      <div style="font-size: 15px; line-height: 1.5; color: #4A5368">Short links on your own brand's domain.</div>
+    </div>
+  </section>
+</div>
+</body>
+</html>
