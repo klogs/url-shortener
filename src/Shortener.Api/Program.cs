@@ -23,7 +23,6 @@ using Shortener.Api.Endpoints.PublicLinks;
 using Shortener.Api.Endpoints.Webhooks;
 using Shortener.Application.Abuse.Commands.CreateAbuseReport;
 using Shortener.Application.ApiKeys.Commands.CreateApiKey;
-using Shortener.Application.ApiKeys.Commands.DeleteApiKey;
 using Shortener.Application.ApiKeys.Commands.RevokeApiKey;
 using Shortener.Application.ApiKeys.Commands.UpdateApiKey;
 using Shortener.Application.ApiKeys.Queries.ListApiKeys;
@@ -143,7 +142,6 @@ builder.Services.AddScoped<SetDefaultDomainHandler>();
 builder.Services.AddScoped<CreateApiKeyHandler>();
 builder.Services.AddScoped<ListApiKeysHandler>();
 builder.Services.AddScoped<RevokeApiKeyHandler>();
-builder.Services.AddScoped<DeleteApiKeyHandler>();
 builder.Services.AddScoped<UpdateApiKeyHandler>();
 
 // Variant (A/B) handlers
@@ -835,30 +833,6 @@ apiKeys.MapPost("/{id:guid}/revoke", async (
     }
 });
 
-// Permanent: the key row is removed, not just revoked.
-apiKeys.MapDelete("/{id:guid}", async (
-    Guid id,
-    ClaimsPrincipal user,
-    DeleteApiKeyHandler handler,
-    CancellationToken ct) =>
-{
-    var tenantId = ResolveTenantId(user);
-    if (tenantId is null)
-    {
-        return Results.Forbid();
-    }
-
-    try
-    {
-        await handler.HandleAsync(new DeleteApiKeyCommand(id, tenantId.Value), ct);
-        return Results.NoContent();
-    }
-    catch (InvalidOperationException)
-    {
-        return Results.NotFound();
-    }
-});
-
 // ── Bulk create (API key with links:write scope) ──────────────────────────────
 
 app.MapPost("/api/v1/links/bulk", async (
@@ -1453,24 +1427,6 @@ adminApiKeys.MapPost("/{id:guid}/revoke", async (
     try
     {
         await handler.HandleAsync(new RevokeApiKeyCommand(id, tenantId), ct);
-        return Results.NoContent();
-    }
-    catch (InvalidOperationException ex)
-    {
-        return Results.Problem(ex.Message, statusCode: StatusCodes.Status404NotFound);
-    }
-});
-
-// Permanent: the key row is removed, not just revoked.
-adminApiKeys.MapDelete("/{id:guid}", async (
-    Guid tenantId,
-    Guid id,
-    DeleteApiKeyHandler handler,
-    CancellationToken ct) =>
-{
-    try
-    {
-        await handler.HandleAsync(new DeleteApiKeyCommand(id, tenantId), ct);
         return Results.NoContent();
     }
     catch (InvalidOperationException ex)
