@@ -7,14 +7,18 @@ import Link from "next/link";
 import {
   getAdminTenantUsage,
   changeTenantPlan,
+  type TenantSummary,
   type TenantUsage,
 } from "@/lib/api";
-
-const PLANS = [
-  { label: "Free", value: 0 },
-  { label: "Pro", value: 1 },
-  { label: "Enterprise", value: 2 },
-];
+import { PLANS } from "@/lib/plans";
+import { findTenant } from "@/lib/tenants";
+import { BackLink } from "@/components/ui/PageHeader";
+import { Button } from "@/components/ui/Button";
+import { Card, CardTitle, PageStatus, StatCard } from "@/components/ui/Card";
+import { Notice } from "@/components/ui/Form";
+import { Icon } from "@/components/ui/Icon";
+import { PlanOption } from "@/components/ui/PlanOption";
+import { StatusPill } from "@/components/ui/StatusPill";
 
 export default function AdminTenantDetailPage({
   params,
@@ -23,7 +27,11 @@ export default function AdminTenantDetailPage({
 }) {
   const { id } = use(params);
   const { data: session, status } = useSession();
+  const token = session?.accessToken;
+
   const [usage, setUsage] = useState<TenantUsage | null>(null);
+  // Name and status come from the tenant list; the detail endpoint has usage only.
+  const [tenant, setTenant] = useState<TenantSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -32,32 +40,33 @@ export default function AdminTenantDetailPage({
   const [selectedPlan, setSelectedPlan] = useState<number>(0);
 
   useEffect(() => {
-    if (status === "loading") return;
-    if (!session?.accessToken) return;
+    if (status === "loading" || !token) return;
 
-    getAdminTenantUsage(session.accessToken, id)
+    getAdminTenantUsage(token, id)
       .then((u) => {
         setUsage(u);
-        const current = PLANS.find(
-          (p) => p.value == u.plan
-        );
+        const current = PLANS.find((p) => p.value == u.plan);
         setSelectedPlan(current?.value ?? 0);
       })
       .catch((err: unknown) =>
         setError((err as { message?: string }).message ?? "Failed to load tenant.")
       )
       .finally(() => setLoading(false));
-  }, [id, session, status]);
+
+    findTenant(token, id)
+      .then(setTenant)
+      .catch(() => null);
+  }, [id, token, status]);
 
   const handleSavePlan = async () => {
-    if (!session?.accessToken) return;
+    if (!token) return;
     setSaving(true);
     setSaveError(null);
     setSaveSuccess(false);
     try {
-      await changeTenantPlan(session.accessToken, id, selectedPlan);
+      await changeTenantPlan(token, id, selectedPlan);
       setSaveSuccess(true);
-      const updated = await getAdminTenantUsage(session.accessToken, id);
+      const updated = await getAdminTenantUsage(token, id);
       setUsage(updated);
     } catch (err: unknown) {
       setSaveError((err as { message?: string }).message ?? "Failed to save plan.");
@@ -66,104 +75,126 @@ export default function AdminTenantDetailPage({
     }
   };
 
+  const back = <BackLink href="/app/admin">Tenants</BackLink>;
+
   if (loading || status === "loading") {
     return (
-      <div className="flex items-center justify-center py-24 text-sm text-zinc-400">
-        Loading…
-      </div>
+      <>
+        {back}
+        <PageStatus>Loading…</PageStatus>
+      </>
     );
   }
 
-  if (error) {
+  if (error || !usage) {
     return (
-      <div className="max-w-2xl">
-        <h1 className="text-2xl font-semibold tracking-tight mb-4">Tenant detail</h1>
-        <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
-      </div>
+      <>
+        {back}
+        <Notice tone="danger">{error ?? "Failed to load tenant."}</Notice>
+      </>
     );
   }
 
+  const name = tenant?.name ?? "Tenant";
+
   return (
-    <div className="max-w-2xl space-y-8">
-      <div>
-        <p className="text-xs font-medium uppercase tracking-wider text-zinc-400 dark:text-zinc-600 mb-1">
-          Tenant ID
-        </p>
-        <h1 className="text-2xl font-semibold tracking-tight font-mono text-zinc-700 dark:text-zinc-300 text-sm">
-          {id}
-        </h1>
+    <>
+      {back}
+
+      <Card as="div" padded className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex min-w-0 items-center gap-4">
+          <span
+            aria-hidden="true"
+            className="flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full bg-primary font-display text-xl font-bold text-on-primary"
+          >
+            {name[0]?.toUpperCase()}
+          </span>
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <h1 className="m-0 break-words font-display text-[22px] font-extrabold tracking-[-0.02em] sm:text-[28px]">
+              {name}
+            </h1>
+            <span className="break-all font-mono text-[13px] text-text-secondary">
+              Tenant ID · {id}
+            </span>
+          </div>
+        </div>
+        {tenant &&
+          (tenant.isActive ? (
+            <StatusPill tone="success">Active</StatusPill>
+          ) : (
+            <StatusPill tone="neutral">Inactive</StatusPill>
+          ))}
+      </Card>
+
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-4">
+        <StatCard
+          label="Links"
+          value={usage.linkCount.toLocaleString()}
+          hint="Short links created"
+          icon="link"
+        />
+        <StatCard
+          label="Custom domains"
+          value={usage.customDomainCount.toLocaleString()}
+          hint="Custom domains added"
+          icon="globe"
+        />
+        <StatCard
+          label="Analytics retention"
+          value={`${usage.limits.analyticsDays}d`}
+          hint="Click data kept"
+          icon="clock"
+        />
       </div>
 
-      {usage && (
-        <>
-          <div className="grid grid-cols-3 gap-4">
-            <StatCard label="Links" value={String(usage.linkCount)} />
-            <StatCard label="Custom domains" value={String(usage.customDomainCount)} />
-            <StatCard label="Analytics retention" value={`${usage.limits.analyticsDays}d`} />
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(340px,100%),1fr))] items-start gap-4">
+        <Card padded className="flex flex-col gap-[18px]">
+          <div className="flex flex-col gap-1">
+            <CardTitle>Change plan</CardTitle>
+            <span className="text-sm text-text-secondary">
+              Applies immediately to this tenant&apos;s quotas.
+            </span>
           </div>
 
-          <Link
-            href={`/app/admin/tenants/${id}/api-keys`}
-            className="flex items-center justify-between rounded-xl border border-zinc-200 dark:border-zinc-800 p-5 hover:border-zinc-400 dark:hover:border-zinc-600 transition-colors"
-          >
-            <div>
-              <h2 className="text-base font-semibold text-zinc-800 dark:text-zinc-200">API keys</h2>
-              <p className="mt-0.5 text-sm text-zinc-500 dark:text-zinc-400">
-                Manage keys, scopes, IP allowlists and request limits.
-              </p>
-            </div>
-            <span className="text-zinc-400">→</span>
-          </Link>
-
-          <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-5 space-y-4">
-            <h2 className="text-base font-semibold text-zinc-800 dark:text-zinc-200">
-              Change plan
-            </h2>
-
-            <div className="flex gap-3">
-              {PLANS.map((p) => (
-                <button
-                  key={p.value}
-                  onClick={() => setSelectedPlan(p.value)}
-                  className={`flex-1 rounded-lg border px-3 py-2 text-sm font-medium transition-colors ${
-                    selectedPlan === p.value
-                      ? "border-zinc-900 dark:border-white bg-zinc-900 dark:bg-white text-white dark:text-zinc-900"
-                      : "border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-400 hover:border-zinc-400 dark:hover:border-zinc-500"
-                  }`}
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
-
-            {saveError && (
-              <p className="text-sm text-red-600 dark:text-red-400">{saveError}</p>
-            )}
-            {saveSuccess && (
-              <p className="text-sm text-green-600 dark:text-green-400">Plan updated.</p>
-            )}
-
-            <button
-              onClick={handleSavePlan}
-              disabled={saving}
-              className="w-full rounded-lg bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 px-4 py-2 text-sm font-medium hover:bg-zinc-700 dark:hover:bg-zinc-200 disabled:opacity-50 transition-colors"
-            >
-              {saving ? "Saving…" : "Save plan"}
-            </button>
+          <div role="group" aria-label="Plan" className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+            {PLANS.map((p) => (
+              <PlanOption
+                key={p.value}
+                label={p.label}
+                current={p.value === usage.plan}
+                selected={p.value === selectedPlan}
+                onSelect={() => {
+                  setSelectedPlan(p.value);
+                  setSaveSuccess(false);
+                }}
+              />
+            ))}
           </div>
-        </>
-      )}
-    </div>
-  );
-}
 
-function StatCard({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-4">
-      <p className="text-xs font-medium uppercase tracking-wider text-zinc-400 dark:text-zinc-600">
-        {label}
-      </p>
-      <p className="mt-1.5 text-2xl font-semibold text-zinc-900 dark:text-white">{value}</p>
-    </div>
+          {saveError && <Notice tone="danger">{saveError}</Notice>}
+          {saveSuccess && <Notice tone="success">Plan updated.</Notice>}
+
+          <Button className="self-start px-5!" onClick={handleSavePlan} disabled={saving}>
+            {saving ? "Saving…" : "Save plan"}
+          </Button>
+        </Card>
+
+        <Link
+          href={`/app/admin/tenants/${id}/api-keys`}
+          className="flex items-center gap-4 rounded-card border border-border bg-surface p-6 text-ink no-underline transition-colors hover:border-border-strong"
+        >
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
+            <Icon name="key" size={20} />
+          </span>
+          <span className="flex flex-1 flex-col gap-1">
+            <span className="font-display text-lg font-bold">API keys</span>
+            <span className="text-sm leading-normal text-text-secondary">
+              Manage keys, scopes, IP allowlists and request limits.
+            </span>
+          </span>
+          <Icon name="arrowRight" size={20} className="text-accent" />
+        </Link>
+      </div>
+    </>
   );
 }

@@ -3,151 +3,147 @@
 import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
 import { getTenantUsage, type TenantUsage } from "@/lib/api";
+import { PLANS, planName } from "@/lib/plans";
+import { useLinksVersion } from "@/lib/shortLinks";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { Card, CardTitle, PageStatus } from "@/components/ui/Card";
+import { Notice } from "@/components/ui/Form";
+import { Icon } from "@/components/ui/Icon";
+import { PlanOption } from "@/components/ui/PlanOption";
+import { ProgressBar, quotaOf } from "@/components/ui/ProgressBar";
 
 export default function UsagePage() {
   const { data: session, status } = useSession();
+  const token = session?.accessToken;
+  const linksVersion = useLinksVersion();
   const [usage, setUsage] = useState<TenantUsage | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (status === "loading") return;
-    if (!session?.accessToken) return;
+    if (status === "loading" || !token) return;
 
-    getTenantUsage(session.accessToken)
+    getTenantUsage(token)
       .then(setUsage)
       .catch((err: unknown) =>
         setError((err as { message?: string }).message ?? "Failed to load usage.")
       )
       .finally(() => setLoading(false));
-  }, [session, status]);
+  }, [token, status, linksVersion]);
+
+  const header = (
+    <PageHeader title="Plan & usage" description="Current quota consumption for your tenant." />
+  );
 
   if (loading || status === "loading") {
     return (
-      <div className="flex items-center justify-center py-24 text-sm text-zinc-400">
-        Loading…
-      </div>
+      <>
+        {header}
+        <PageStatus>Loading…</PageStatus>
+      </>
     );
   }
 
-  if (error) {
+  if (error || !usage) {
     return (
-      <div className="max-w-2xl">
-        <h1 className="text-2xl font-semibold tracking-tight mb-4">Plan &amp; Usage</h1>
-        <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
-      </div>
+      <>
+        {header}
+        <Notice tone="danger">{error ?? "Failed to load usage."}</Notice>
+      </>
     );
   }
 
+  const { limits } = usage;
+
   return (
-    <div className="max-w-2xl space-y-8">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Plan &amp; Usage</h1>
-        <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-          Current quota consumption for your tenant.
-        </p>
+    <>
+      {header}
+
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))] gap-4">
+        {/* Current plan */}
+        <section className="flex flex-col gap-3.5 rounded-card bg-inverse p-7 text-on-inverse">
+          <span className="text-xs font-semibold uppercase tracking-[0.08em] text-on-ink-accent">
+            Current plan
+          </span>
+          <span className="font-display text-[40px] font-extrabold tracking-[-0.03em]">
+            {planName(usage.plan)}
+          </span>
+          <span className="text-[15px] leading-normal text-on-ink-muted">
+            {describeLimits(limits.maxLinks, limits.maxCustomDomains, limits.analyticsDays)}
+          </span>
+        </section>
+
+        {/* Quotas — each one carries its own "reached" warning. */}
+        <Card padded className="flex flex-col gap-[22px] p-7!">
+          <QuotaRow label="Short links" used={usage.linkCount} max={limits.maxLinks} />
+          <QuotaRow label="Custom domains" used={usage.customDomainCount} max={limits.maxCustomDomains} />
+          <div className="flex items-center justify-between gap-3 border-t border-border-subtle pt-[18px]">
+            <span className="text-[15px] font-semibold">Analytics retention</span>
+            <span className="rounded-full bg-accent-soft px-3 py-[5px] text-sm font-semibold text-accent">
+              {limits.analyticsDays} days
+            </span>
+          </div>
+        </Card>
       </div>
 
-      {usage && (
-        <>
-          <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-5 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-medium uppercase tracking-wider text-zinc-400 dark:text-zinc-600">
-                Current plan
-              </p>
-              <p className="mt-1 text-2xl font-semibold text-zinc-900 dark:text-white capitalize">
-                {usage.plan}
-              </p>
-            </div>
-            <PlanBadge plan={usage.plan} />
-          </div>
-
-          <div className="space-y-6">
-            <QuotaBar
-              label="Short links"
-              used={usage.linkCount}
-              max={usage.limits.maxLinks}
-            />
-            <QuotaBar
-              label="Custom domains"
-              used={usage.customDomainCount}
-              max={usage.limits.maxCustomDomains}
-            />
-            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-5">
-              <p className="text-xs font-medium uppercase tracking-wider text-zinc-400 dark:text-zinc-600 mb-1">
-                Analytics retention
-              </p>
-              <p className="text-2xl font-semibold text-zinc-900 dark:text-white">
-                {usage.limits.analyticsDays} days
-              </p>
-            </div>
-          </div>
-        </>
-      )}
-    </div>
+      <Card padded className="flex flex-col gap-4">
+        <CardTitle>Available plans</CardTitle>
+        <ul className="m-0 grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-3">
+          {PLANS.map((plan) => (
+            <li key={plan.value}>
+              <PlanOption label={plan.label} current={plan.value === usage.plan} />
+            </li>
+          ))}
+        </ul>
+      </Card>
+    </>
   );
 }
 
-function QuotaBar({ label, used, max }: { label: string; used: number; max: number }) {
-  const unlimited = max === -1;
-  const pct = unlimited ? 0 : Math.min(100, Math.round((used / max) * 100));
-  const nearLimit = !unlimited && pct >= 80;
-  const atLimit = !unlimited && used >= max;
+/** One sentence built only from the limits the API returned for this tenant. */
+function describeLimits(maxLinks: number, maxDomains: number, analyticsDays: number): string {
+  const links = maxLinks === -1 ? "Unlimited short links" : `Up to ${maxLinks.toLocaleString()} short links`;
+  const domains =
+    maxDomains === -1
+      ? "unlimited custom domains"
+      : maxDomains === 0
+        ? "no custom domains"
+        : `${maxDomains.toLocaleString()} custom ${maxDomains === 1 ? "domain" : "domains"}`;
+  return `${links}, ${domains} and ${analyticsDays} days of analytics.`;
+}
+
+function QuotaRow({ label, used, max }: { label: string; used: number; max: number }) {
+  const quota = quotaOf(used, max);
 
   return (
-    <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-5 space-y-3">
-      <div className="flex items-center justify-between">
-        <p className="text-sm font-medium text-zinc-700 dark:text-zinc-300">{label}</p>
-        <p className="text-sm text-zinc-500 dark:text-zinc-400">
-          {used.toLocaleString()}
-          {unlimited ? " / unlimited" : ` / ${max.toLocaleString()}`}
-        </p>
+    <div className="flex flex-col gap-2.5">
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="text-[15px] font-semibold">{label}</span>
+        <span className="font-display text-xl font-extrabold tabular-nums">
+          {used.toLocaleString()}{" "}
+          <span className="font-sans text-sm font-medium text-text-secondary">
+            / {quota.unlimited ? "unlimited" : max.toLocaleString()}
+          </span>
+        </span>
       </div>
 
-      {!unlimited && (
-        <div className="h-2 w-full rounded-full bg-zinc-100 dark:bg-zinc-800 overflow-hidden">
-          <div
-            className={`h-full rounded-full transition-all ${
-              atLimit
-                ? "bg-red-500"
-                : nearLimit
-                ? "bg-amber-400"
-                : "bg-zinc-900 dark:bg-white"
-            }`}
-            style={{ width: `${pct}%` }}
-          />
-        </div>
+      {!quota.unlimited && (
+        <ProgressBar
+          label={`${label} used`}
+          value={quota.percent}
+          tone={quota.atLimit ? "warning" : "accent"}
+        />
       )}
 
-      {atLimit && (
-        <p className="text-xs text-red-600 dark:text-red-400 font-medium">
+      {quota.atLimit && (
+        <span
+          role="status"
+          className="inline-flex items-center gap-2 rounded-control-sm bg-warning-bg px-3 py-2 text-[13px] font-medium text-warning"
+        >
+          <Icon name="warning" size={15} />
           Quota reached — upgrade your plan to add more.
-        </p>
+        </span>
       )}
     </div>
-  );
-}
-
-function PlanBadge({ plan }: { plan: number }) {
-  const styles: Record<string, string> = {
-    Free: "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400",
-    Pro: "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-400",
-    Enterprise: "bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-400",
-  };
-
-  const kv: Record<number, string> = {
-    0: "Free",
-    1: "Pro",
-    2: "Enterprise",
-  };
-
-  const planName = kv[plan] ?? "Free";
-
-  return (
-    <span
-      className={`inline-block rounded-full px-3 py-1 text-sm font-semibold ${styles[planName] ?? styles.Free}`}
-    >
-      {planName}
-    </span>
   );
 }

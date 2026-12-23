@@ -1,4 +1,7 @@
-import { LoginBrand } from "@/components/LoginBrand";
+import { Brand } from "@/components/Brand";
+import { ThemeToggle } from "@/components/ThemeToggle";
+import { buttonClasses } from "@/components/ui/Button";
+import { Notice } from "@/components/ui/Form";
 import { KlogsMark } from "@/components/KlogsMark";
 import { enabledSocialProviders } from "@/auth";
 import type { SocialProvider } from "@/lib/socialToken";
@@ -43,61 +46,49 @@ export default async function LoginPage({ searchParams }: Props) {
   const socialProviders = enabledSocialProviders();
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background px-4">
-      <div className="w-full max-w-sm rounded-2xl border border-edge bg-raised p-8 shadow-sm">
-        <LoginBrand />
+    <div className="bg-grid flex min-h-dvh flex-1 items-center justify-center px-4 py-10">
+      <div className="w-full max-w-[400px] rounded-card border border-border bg-surface p-8">
+        <div className="mb-8 flex items-center justify-between gap-3">
+          <Brand />
+          <ThemeToggle />
+        </div>
 
-        <h1 className="text-xl font-semibold tracking-tight mb-1">Sign in</h1>
-        <p className="text-sm text-muted mb-8">
+        <h1 className="m-0 mb-1.5 font-display text-[26px] font-extrabold tracking-[-0.02em]">
+          Sign in
+        </h1>
+        <p className="m-0 mb-7 text-[15px] leading-normal text-text-secondary">
           {socialProviders.length > 0
             ? "Sign in to manage your links."
             : "Use your Klogs account to access the dashboard."}
         </p>
 
         {error && (
-          <p role="alert" className="mb-4 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-500">
+          <Notice tone="danger" className="mb-4">
             Sign-in failed. Please try again.
-          </p>
+          </Notice>
         )}
 
-        <a
-          href={klogsHref}
-          className="group relative flex w-full items-center justify-center gap-2 overflow-hidden rounded-lg
-            bg-linear-to-r from-[#0a3fd6] via-brand-600 to-brand-500 px-4 py-2.5 text-sm font-semibold
-            text-white shadow-sm shadow-brand-600/30 ring-1 ring-inset ring-white/10
-            transition-[filter,box-shadow] hover:brightness-110 hover:shadow-md hover:shadow-brand-600/40"
-        >
-          {/* Cyan glow taken from the logo's accent colour */}
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute -right-6 top-1/2 h-16 w-24 -translate-y-1/2 rounded-full
-              bg-brand-300/35 blur-2xl transition-opacity group-hover:opacity-80"
-          />
-          <span className="relative flex h-6 w-6 items-center justify-center rounded-md bg-white shadow-sm">
+        <a href={klogsHref} className={buttonClasses("primary", "md", "w-full")}>
+          <span className="flex h-6 w-6 items-center justify-center rounded-md bg-surface">
             <KlogsMark size={15} />
           </span>
-          <span className="relative">Continue with Klogs</span>
+          Continue with Klogs
         </a>
 
         {socialProviders.length > 0 && (
           <>
-            <div className="my-5 flex items-center gap-3 text-xs text-muted">
-              <span className="h-px flex-1 bg-edge" />
+            <div className="my-5 flex items-center gap-3 text-[13px] text-text-secondary">
+              <span className="h-px flex-1 bg-border" />
               or
-              <span className="h-px flex-1 bg-edge" />
+              <span className="h-px flex-1 bg-border" />
             </div>
 
-            <div className="space-y-3">
+            <div className="flex flex-col gap-3">
               {socialProviders.map((provider) => {
                 const Icon = SOCIAL_ICONS[provider];
                 const href = `/api/auth/signin-social?provider=${provider}${callbackQuery ? `&${callbackQuery}` : ""}`;
                 return (
-                  <a
-                    key={provider}
-                    href={href}
-                    className="flex w-full items-center justify-center gap-2 rounded-lg border border-edge
-                      bg-background hover:bg-raised px-4 py-2.5 text-sm font-semibold transition-colors"
-                  >
+                  <a key={provider} href={href} className={buttonClasses("secondary", "md", "w-full")}>
                     <Icon />
                     {SOCIAL_LABELS[provider]}
                   </a>
@@ -107,7 +98,7 @@ export default async function LoginPage({ searchParams }: Props) {
           </>
         )}
 
-        <p className="mt-6 text-center text-xs text-muted">
+        <p className="m-0 mt-6 text-center text-[13px] text-text-secondary">
           You will be redirected to your identity provider.
         </p>
       </div>

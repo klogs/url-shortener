@@ -4,7 +4,8 @@ interface KlogsLogoProps {
   textFill?: string;
 }
 
-export function KlogsLogo({ className, height = 28, textFill = "#ffffff" }: KlogsLogoProps) {
+/** Full Klogs logo. The wordmark defaults to the surrounding text colour. */
+export function KlogsLogo({ className, height = 28, textFill = "currentColor" }: KlogsLogoProps) {
   return (
     <svg
       viewBox="0 0 1000 324.74"

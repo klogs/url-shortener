@@ -8,6 +8,14 @@ import {
   type ApiKeyInput,
   type CreatedApiKey,
 } from "@/lib/api";
+import { useCopy } from "@/lib/shortLinks";
+import { BackLink, PageHeader } from "@/components/ui/PageHeader";
+import { Button } from "@/components/ui/Button";
+import { Card, CardHeader, PageStatus } from "@/components/ui/Card";
+import { ActionsHeader, DataTable, EmptyRow } from "@/components/ui/DataTable";
+import { Field, Input, Notice, Textarea } from "@/components/ui/Form";
+import { Icon } from "@/components/ui/Icon";
+import { StatusPill } from "@/components/ui/StatusPill";
 
 type EditorState = { mode: "create" } | { mode: "edit"; key: ApiKeyDto } | null;
 
@@ -17,8 +25,6 @@ export interface ApiKeyOperations {
   create: (input: ApiKeyInput) => Promise<CreatedApiKey>;
   update: (keyId: string, input: ApiKeyInput) => Promise<ApiKeyDto>;
   revoke: (keyId: string) => Promise<void>;
-  /** Permanent delete. */
-  remove: (keyId: string) => Promise<void>;
 }
 
 /**
@@ -27,11 +33,16 @@ export interface ApiKeyOperations {
  */
 export function ApiKeyManager({
   ops,
-  header,
+  title,
+  description,
+  back,
   canEditLimits,
 }: {
   ops: ApiKeyOperations | null;
-  header: React.ReactNode;
+  title: string;
+  description: React.ReactNode;
+  /** Parent page, shown as a "← label" link above the title. */
+  back?: { href: string; label: string };
   canEditLimits: boolean;
 }) {
   const [keys, setKeys] = useState<ApiKeyDto[]>([]);
@@ -75,48 +86,45 @@ export function ApiKeyManager({
     }
   };
 
-  const handleDelete = async (key: ApiKeyDto) => {
-    if (!ops) return;
-    if (
-      !window.confirm(
-        `Permanently delete "${key.name}"? Clients using it will stop working and this cannot be undone.`
-      )
-    ) {
-      return;
-    }
-    try {
-      await ops.remove(key.id);
-      await reload();
-    } catch (err: unknown) {
-      setError((err as { message?: string }).message ?? "Failed to delete API key.");
-    }
-  };
-
   const visibleKeys = showRevoked ? keys : keys.filter((k) => !k.isRevoked);
   const revokedCount = keys.filter((k) => k.isRevoked).length;
 
+  const header = (
+    <>
+      {back && <BackLink href={back.href}>{back.label}</BackLink>}
+      <PageHeader
+        title={title}
+        description={description}
+        actions={
+          <Button
+            icon="plus"
+            disabled={!ops}
+            onClick={() => {
+              setCreated(null);
+              setEditor({ mode: "create" });
+            }}
+          >
+            New API key
+          </Button>
+        }
+      />
+    </>
+  );
+
   if (loading || !ops) {
     return (
-      <div className="flex items-center justify-center py-24 text-sm text-zinc-400">Loading…</div>
+      <>
+        {header}
+        <PageStatus>Loading…</PageStatus>
+      </>
     );
   }
 
   return (
-    <div className="max-w-5xl space-y-6">
-      <div className="flex items-start justify-between gap-4">
-        <div>{header}</div>
-        <button
-          onClick={() => {
-            setCreated(null);
-            setEditor({ mode: "create" });
-          }}
-          className="shrink-0 rounded-lg bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 px-4 py-2 text-sm font-medium hover:bg-zinc-700 dark:hover:bg-zinc-200 transition-colors"
-        >
-          New API key
-        </button>
-      </div>
+    <>
+      {header}
 
-      {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {error && <Notice tone="danger">{error}</Notice>}
 
       {created && <CreatedKeyBanner created={created} onDismiss={() => setCreated(null)} />}
 
@@ -138,115 +146,112 @@ export function ApiKeyManager({
         />
       )}
 
-      <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 overflow-x-auto">
-        <table className="w-full text-sm">
+      <Card>
+        <DataTable caption="API keys" minWidth={980}>
           <thead>
-            <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 text-left">
-              <Th>Name</Th>
-              <Th>Key</Th>
-              <Th>Scopes</Th>
-              <Th>IP allowlist</Th>
-              <Th>Limits</Th>
-              <Th>Expires</Th>
-              <Th>Last used</Th>
-              <Th>Status</Th>
-              <th className="px-4 py-3" />
+            <tr>
+              <th scope="col">Name</th>
+              <th scope="col">Key</th>
+              <th scope="col">Scopes</th>
+              <th scope="col">IP allowlist</th>
+              <th scope="col">Limits</th>
+              <th scope="col">Expires</th>
+              <th scope="col">Last used</th>
+              <th scope="col">Status</th>
+              <ActionsHeader />
             </tr>
           </thead>
-          <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
-            {visibleKeys.length === 0 && (
-              <tr>
-                <td colSpan={9} className="px-4 py-8 text-center text-zinc-400">
-                  No API keys yet.
-                </td>
-              </tr>
-            )}
+          <tbody>
+            {visibleKeys.length === 0 && <EmptyRow colSpan={9}>No API keys yet.</EmptyRow>}
             {visibleKeys.map((k) => (
-              <tr key={k.id} className={k.isRevoked ? "opacity-50" : undefined}>
-                <td className="px-4 py-3 font-medium text-zinc-800 dark:text-zinc-200">{k.name}</td>
-                <td className="px-4 py-3 font-mono text-xs text-zinc-500">{k.keyPrefix}…</td>
-                <td className="px-4 py-3 text-xs text-zinc-600 dark:text-zinc-400">
-                  {k.scopes.join(", ")}
+              <tr key={k.id} className={k.isRevoked ? "opacity-60" : undefined}>
+                <th scope="row" className="font-semibold">
+                  {k.name}
+                </th>
+                <td className="font-mono text-[13px] text-text-secondary">{k.keyPrefix}…</td>
+                <td>
+                  <div className="flex flex-col gap-0.5 font-mono text-[13px] text-text-nav">
+                    {k.scopes.map((scope) => (
+                      <span key={scope}>{scope}</span>
+                    ))}
+                  </div>
                 </td>
-                <td className="px-4 py-3 text-xs text-zinc-600 dark:text-zinc-400">
+                <td className="text-[13px] text-text-nav">
                   {k.allowedIps.length === 0 ? (
-                    <span className="text-zinc-400">Any IP</span>
+                    <span className="text-text-tertiary">Any IP</span>
                   ) : (
-                    <div className="space-y-0.5 font-mono" title={k.allowedIps.join("\n")}>
+                    <div className="flex flex-col gap-0.5 font-mono" title={k.allowedIps.join("\n")}>
                       {k.allowedIps.slice(0, 3).map((ip) => (
-                        <div key={ip}>{ip}</div>
+                        <span key={ip}>{ip}</span>
                       ))}
                       {k.allowedIps.length > 3 && (
-                        <div className="text-zinc-400">+{k.allowedIps.length - 3} more</div>
+                        <span className="font-sans text-text-tertiary">
+                          +{k.allowedIps.length - 3} more
+                        </span>
                       )}
                     </div>
                   )}
                 </td>
-                <td className="px-4 py-3 text-xs text-zinc-600 dark:text-zinc-400 whitespace-nowrap">
+                <td className="whitespace-nowrap text-[13px] text-text-nav">
                   <div>{k.requestsPerMinute ? `${k.requestsPerMinute} / min` : "∞ / min"}</div>
                   <div>{k.requestsPerDay ? `${k.requestsPerDay} / day` : "∞ / day"}</div>
                 </td>
-                <td className="px-4 py-3 text-xs text-zinc-600 dark:text-zinc-400 whitespace-nowrap">
+                <td className="whitespace-nowrap text-[13px] text-text-secondary">
                   {k.expiresAt ? new Date(k.expiresAt).toLocaleString() : "Never"}
                 </td>
                 <td
-                  className="px-4 py-3 text-xs text-zinc-600 dark:text-zinc-400 whitespace-nowrap"
+                  className="whitespace-nowrap text-[13px] text-text-secondary"
                   title={k.lastUsedAtUtc ? new Date(k.lastUsedAtUtc).toLocaleString() : undefined}
                 >
-                  {k.lastUsedAtUtc ? formatRelative(k.lastUsedAtUtc) : <span className="text-zinc-400">Never</span>}
+                  {k.lastUsedAtUtc ? formatRelative(k.lastUsedAtUtc) : "Never"}
                 </td>
-                <td className="px-4 py-3">
-                  <StatusBadge apiKey={k} />
+                <td>
+                  <KeyStatusPill apiKey={k} />
                 </td>
-                <td className="px-4 py-3 text-right whitespace-nowrap">
+                <td>
                   {!k.isRevoked && (
-                    <>
-                      <button
+                    <div className="flex justify-end gap-2">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        aria-label={`Edit ${k.name}`}
                         onClick={() => {
                           setCreated(null);
                           setEditor({ mode: "edit", key: k });
                         }}
-                        className="text-xs font-medium text-zinc-600 dark:text-zinc-300 hover:underline"
                       >
                         Edit
-                      </button>
-                      <button
+                      </Button>
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        aria-label={`Revoke ${k.name}`}
                         onClick={() => handleRevoke(k)}
-                        className="ml-3 text-xs font-medium text-red-600 dark:text-red-400 hover:underline"
                       >
                         Revoke
-                      </button>
-                    </>
+                      </Button>
+                    </div>
                   )}
-                  <button
-                    onClick={() => handleDelete(k)}
-                    className="ml-3 text-xs font-medium text-red-600 dark:text-red-400 hover:underline"
-                  >
-                    Delete
-                  </button>
                 </td>
               </tr>
             ))}
           </tbody>
-        </table>
-      </div>
+        </DataTable>
+      </Card>
 
       {revokedCount > 0 && (
-        <label className="flex items-center gap-2 text-xs text-zinc-500">
+        <label className="flex cursor-pointer items-center gap-2.5 self-start text-sm text-text-secondary">
           <input
             type="checkbox"
             checked={showRevoked}
             onChange={(e) => setShowRevoked(e.target.checked)}
+            className="h-[18px] w-[18px]"
           />
           Show revoked keys ({revokedCount})
         </label>
       )}
-    </div>
+    </>
   );
-}
-
-function Th({ children }: { children: React.ReactNode }) {
-  return <th className="px-4 py-3 font-medium text-zinc-500 dark:text-zinc-400">{children}</th>;
 }
 
 function formatRelative(iso: string): string {
@@ -261,16 +266,11 @@ function formatRelative(iso: string): string {
   return new Date(iso).toLocaleDateString();
 }
 
-function StatusBadge({ apiKey }: { apiKey: ApiKeyDto }) {
+function KeyStatusPill({ apiKey }: { apiKey: ApiKeyDto }) {
   const expired = apiKey.expiresAt !== null && new Date(apiKey.expiresAt) <= new Date();
-  const [label, cls] = apiKey.isRevoked
-    ? ["Revoked", "bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-400"]
-    : expired
-      ? ["Expired", "bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-400"]
-      : ["Active", "bg-green-50 text-green-700 dark:bg-green-950 dark:text-green-400"];
-  return (
-    <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${cls}`}>{label}</span>
-  );
+  if (apiKey.isRevoked) return <StatusPill tone="danger">Revoked</StatusPill>;
+  if (expired) return <StatusPill tone="warning">Expired</StatusPill>;
+  return <StatusPill tone="success">Active</StatusPill>;
 }
 
 function CreatedKeyBanner({
@@ -280,30 +280,28 @@ function CreatedKeyBanner({
   created: CreatedApiKey;
   onDismiss: () => void;
 }) {
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopy();
   return (
-    <div className="rounded-xl border border-green-300 dark:border-green-800 bg-green-50 dark:bg-green-950/40 p-4 space-y-2">
-      <p className="text-sm font-medium text-green-800 dark:text-green-300">
+    <div
+      role="status"
+      className="flex flex-col gap-3 rounded-card border border-border bg-surface p-6"
+    >
+      <p className="m-0 flex items-center gap-2 text-[15px] font-semibold text-success">
+        <Icon name="check" />
         API key &quot;{created.name}&quot; created. Copy it now — it will not be shown again.
       </p>
-      <div className="flex items-center gap-2">
-        <code className="flex-1 break-all rounded-md bg-white dark:bg-zinc-900 border border-green-200 dark:border-green-900 px-3 py-2 font-mono text-xs">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <code className="min-w-0 flex-[1_1_280px] break-all rounded-control bg-inverse px-3.5 py-3 font-mono text-sm text-on-inverse-soft">
           {created.rawKey}
         </code>
-        <button
-          onClick={async () => {
-            await navigator.clipboard.writeText(created.rawKey);
-            setCopied(true);
-          }}
-          className="rounded-lg border border-green-300 dark:border-green-800 px-3 py-2 text-xs font-medium hover:bg-green-100 dark:hover:bg-green-900"
-        >
+        <Button variant="secondary" icon={copied ? "check" : "copy"} onClick={() => copy(created.rawKey)}>
           {copied ? "Copied" : "Copy"}
-        </button>
-        <button onClick={onDismiss} className="px-2 text-xs text-zinc-500 hover:underline">
+        </Button>
+        <Button variant="secondary" onClick={onDismiss}>
           Dismiss
-        </button>
+        </Button>
       </div>
-      <p className="text-xs text-zinc-500">
+      <p className="m-0 text-[13px] text-text-secondary">
         Send it in the <span className="font-mono">X-Api-Key</span> header.
       </p>
     </div>
@@ -382,49 +380,96 @@ function ApiKeyEditor({
     }
   };
 
-  const inputCls =
-    "w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-zinc-400";
+  const limitsSummary = `${
+    initial?.requestsPerMinute ? `${initial.requestsPerMinute} / min` : "∞ / min"
+  }, ${initial?.requestsPerDay ? `${initial.requestsPerDay} / day` : "∞ / day"}`;
 
   return (
-    <form
-      onSubmit={submit}
-      className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-5 space-y-5"
-    >
-      <h2 className="text-base font-semibold text-zinc-800 dark:text-zinc-200">
-        {initial ? `Edit "${initial.name}"` : "New API key"}
-      </h2>
+    <Card>
+      <CardHeader
+        title={initial ? `Edit "${initial.name}"` : "New API key"}
+        subtitle={
+          initial
+            ? "Changes apply to the next request made with this key."
+            : "Shown once after creation — store it somewhere safe."
+        }
+      />
+      <form onSubmit={submit} className="grid grid-cols-1 gap-5 p-6 lg:grid-cols-2">
+        <div className="flex min-w-0 flex-col gap-5">
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+            <Field label="Name" htmlFor="key-name">
+              <Input
+                id="key-name"
+                required
+                maxLength={200}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g. CRM integration"
+              />
+            </Field>
+            <Field label="Expires at" htmlFor="key-expires" hint="Empty = never expires">
+              <Input
+                id="key-expires"
+                type="datetime-local"
+                value={expiresAt}
+                onChange={(e) => setExpiresAt(e.target.value)}
+              />
+            </Field>
+          </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <Field label="Name">
-          <input
-            required
-            maxLength={200}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            className={inputCls}
-            placeholder="e.g. CRM integration"
-          />
-        </Field>
-        <Field label="Expires at" hint="Empty = never expires">
-          <input
-            type="datetime-local"
-            value={expiresAt}
-            onChange={(e) => setExpiresAt(e.target.value)}
-            className={inputCls}
-          />
-        </Field>
-      </div>
+          <Field
+            label="IP allowlist"
+            htmlFor="key-ips"
+            hint="One IP or CIDR range per line. Empty = any IP."
+          >
+            <Textarea
+              id="key-ips"
+              mono
+              rows={4}
+              value={allowedIps}
+              onChange={(e) => setAllowedIps(e.target.value)}
+              placeholder={"203.0.113.7\n10.0.0.0/8\n2001:db8::/32"}
+            />
+          </Field>
 
-      <Field label="Scopes">
-        <div className="flex flex-wrap gap-4">
+          {canEditLimits && (
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+              <Field label="Requests / minute" htmlFor="key-rpm" hint="Empty = unlimited">
+                <Input
+                  id="key-rpm"
+                  type="number"
+                  min={1}
+                  step={1}
+                  value={perMinute}
+                  onChange={(e) => setPerMinute(e.target.value)}
+                />
+              </Field>
+              <Field label="Requests / day (UTC)" htmlFor="key-rpd" hint="Empty = unlimited">
+                <Input
+                  id="key-rpd"
+                  type="number"
+                  min={1}
+                  step={1}
+                  value={perDay}
+                  onChange={(e) => setPerDay(e.target.value)}
+                />
+              </Field>
+            </div>
+          )}
+        </div>
+
+        <fieldset className="m-0 flex min-w-0 flex-col gap-2.5 border-0 p-0">
+          <legend className="mb-2 p-0 text-sm font-semibold">Scopes</legend>
           {allScopes.map((s) => (
             <label
               key={s}
-              className="flex items-center gap-2 text-sm font-mono"
-              title={API_KEY_SCOPE_DESCRIPTIONS[s]}
+              htmlFor={`key-scope-${s}`}
+              className="flex min-h-[46px] cursor-pointer items-center gap-2.5 rounded-control border border-border-strong bg-surface px-3.5 py-2 transition-colors has-checked:border-accent has-checked:bg-accent-softer"
             >
               <input
+                id={`key-scope-${s}`}
                 type="checkbox"
+                className="h-[18px] w-[18px] shrink-0"
                 checked={scopes.includes(s)}
                 onChange={(e) =>
                   setScopes((prev) =>
@@ -432,101 +477,37 @@ function ApiKeyEditor({
                   )
                 }
               />
-              {s}
+              <span className="font-mono text-sm">{s}</span>
+              {API_KEY_SCOPE_DESCRIPTIONS[s] && (
+                <span className="ml-auto text-right text-[13px] text-text-secondary">
+                  {API_KEY_SCOPE_DESCRIPTIONS[s]}
+                </span>
+              )}
             </label>
           ))}
-        </div>
-      </Field>
+        </fieldset>
 
-      <div className="border-t border-zinc-100 dark:border-zinc-800 pt-4 space-y-4">
-        <h3 className="text-sm font-semibold text-zinc-700 dark:text-zinc-300">Restrictions</h3>
+        {error && <Notice tone="danger" className="col-span-full">{error}</Notice>}
 
-        <Field
-          label="IP allowlist"
-          hint="One IP or CIDR range per line (e.g. 203.0.113.7 or 10.0.0.0/8). Empty = any IP."
-        >
-          <textarea
-            rows={4}
-            value={allowedIps}
-            onChange={(e) => setAllowedIps(e.target.value)}
-            className={`${inputCls} font-mono`}
-            placeholder={"203.0.113.7\n10.0.0.0/8\n2001:db8::/32"}
-          />
-        </Field>
-
-        {canEditLimits ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <Field label="Requests per minute" hint="Empty = unlimited">
-              <input
-                type="number"
-                min={1}
-                step={1}
-                value={perMinute}
-                onChange={(e) => setPerMinute(e.target.value)}
-                className={inputCls}
-              />
-            </Field>
-            <Field label="Requests per day (UTC)" hint="Empty = unlimited">
-              <input
-                type="number"
-                min={1}
-                step={1}
-                value={perDay}
-                onChange={(e) => setPerDay(e.target.value)}
-                className={inputCls}
-              />
-            </Field>
-          </div>
-        ) : (
-          <p className="text-xs text-zinc-500 dark:text-zinc-400">
-            Request limits:{" "}
-            <span className="font-medium text-zinc-700 dark:text-zinc-300">
-              {initial?.requestsPerMinute ? `${initial.requestsPerMinute} / min` : "∞ / min"},{" "}
-              {initial?.requestsPerDay ? `${initial.requestsPerDay} / day` : "∞ / day"}
+        <div className="col-span-full flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-4">
+          {canEditLimits ? (
+            <span />
+          ) : (
+            <span className="inline-flex items-center gap-2 text-sm text-text-secondary">
+              <Icon name="lock" size={15} />
+              Request limits: {limitsSummary} · managed by an administrator
             </span>
-            . Limits are managed by an administrator.
-          </p>
-        )}
-      </div>
-
-      {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
-
-      <div className="flex justify-end gap-3">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="rounded-lg border border-zinc-200 dark:border-zinc-700 px-4 py-2 text-sm font-medium hover:bg-zinc-50 dark:hover:bg-zinc-900"
-        >
-          Cancel
-        </button>
-        <button
-          type="submit"
-          disabled={saving}
-          className="rounded-lg bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 px-4 py-2 text-sm font-medium hover:bg-zinc-700 dark:hover:bg-zinc-200 disabled:opacity-50 transition-colors"
-        >
-          {saving ? "Saving…" : initial ? "Save changes" : "Create key"}
-        </button>
-      </div>
-    </form>
-  );
-}
-
-function Field({
-  label,
-  hint,
-  children,
-}: {
-  label: string;
-  hint?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="space-y-1.5">
-      <label className="block text-xs font-medium uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-        {label}
-      </label>
-      {children}
-      {hint && <p className="text-xs text-zinc-400">{hint}</p>}
-    </div>
+          )}
+          <div className="flex gap-2.5">
+            <Button variant="secondary" onClick={onCancel}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? "Saving…" : initial ? "Save changes" : "Create key"}
+            </Button>
+          </div>
+        </div>
+      </form>
+    </Card>
   );
 }

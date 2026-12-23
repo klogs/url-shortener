@@ -4,127 +4,221 @@ import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
 import { listLinks, type LinkSummary } from "@/lib/api";
+import {
+  sharedLinkHost,
+  shortUrl,
+  useCopy,
+  useLinksVersion,
+  useTenantDomains,
+} from "@/lib/shortLinks";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { Button, ButtonLink, IconButton } from "@/components/ui/Button";
+import { Card, EmptyState, PageStatus } from "@/components/ui/Card";
+import { ActionsHeader, DataTable, EmptyRow } from "@/components/ui/DataTable";
+import { Notice } from "@/components/ui/Form";
+import { Icon } from "@/components/ui/Icon";
+import { SegmentedControl } from "@/components/ui/SegmentedControl";
+import { DestinationText, ShortLinkText } from "@/components/ui/ShortLink";
+import { Badge, LinkStatusPill } from "@/components/ui/StatusPill";
+
+type StatusFilter = "all" | "Active" | "Expired";
 
 export default function LinksPage() {
   const { data: session, status } = useSession();
+  const token = session?.accessToken;
+  const linksVersion = useLinksVersion();
+  const domains = useTenantDomains();
+  const { copied, copy } = useCopy();
+
   const [links, setLinks] = useState<LinkSummary[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (status === "loading") return;
-    if (!session?.accessToken) return;
+  // Search and status filter run in the browser, over the links loaded so far.
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<StatusFilter>("all");
 
-    listLinks(session.accessToken)
+  useEffect(() => {
+    if (status === "loading" || !token) return;
+
+    listLinks(token)
       .then((data) => {
         setLinks(data.items);
         setNextCursor(data.nextCursor);
+        setError(null);
       })
       .catch((err: unknown) =>
         setError((err as { message?: string }).message ?? "Failed to load links.")
       )
       .finally(() => setLoading(false));
-  }, [session, status]);
+  }, [token, status, linksVersion]);
+
+  async function handleLoadMore() {
+    if (!token || !nextCursor) return;
+    setLoadingMore(true);
+    try {
+      const data = await listLinks(token, 20, nextCursor);
+      setLinks((prev) => [...prev, ...data.items]);
+      setNextCursor(data.nextCursor);
+    } catch (err: unknown) {
+      setError((err as { message?: string }).message ?? "Failed to load links.");
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  const header = (
+    <PageHeader
+      title="Links"
+      description="Every short link in this tenant, with status and clicks."
+      actions={
+        <ButtonLink href="/" icon="plus">
+          New link
+        </ButtonLink>
+      }
+    />
+  );
 
   if (loading || status === "loading") {
     return (
-      <div className="flex items-center justify-center py-24 text-sm text-zinc-400">
-        Loading…
-      </div>
+      <>
+        {header}
+        <PageStatus>Loading…</PageStatus>
+      </>
     );
   }
 
-  if (error) {
+  if (error && links.length === 0) {
     return (
-      <div className="max-w-3xl">
-        <h1 className="text-2xl font-semibold tracking-tight mb-4">Links</h1>
-        <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
-      </div>
+      <>
+        {header}
+        <Notice tone="danger">{error}</Notice>
+      </>
     );
   }
+
+  const host = sharedLinkHost(domains);
+  const needle = query.trim().toLowerCase();
+  const matchesQuery = (link: LinkSummary) =>
+    needle === "" ||
+    link.shortCode.toLowerCase().includes(needle) ||
+    link.destinationUrl.toLowerCase().includes(needle) ||
+    (link.title ?? "").toLowerCase().includes(needle);
+
+  const countOf = (value: StatusFilter) =>
+    value === "all" ? links.length : links.filter((l) => l.status === value).length;
+  const visible = links.filter(
+    (link) => (filter === "all" || link.status === filter) && matchesQuery(link)
+  );
 
   return (
-    <div className="max-w-5xl space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold tracking-tight">Links</h1>
-        <Link
-          href="/"
-          className="rounded-lg bg-zinc-900 dark:bg-white text-white dark:text-zinc-900
-            px-4 py-2 text-sm font-medium hover:bg-zinc-700 dark:hover:bg-zinc-200 transition-colors"
-        >
-          + New link
-        </Link>
+    <>
+      {header}
+
+      {error && <Notice tone="danger">{error}</Notice>}
+
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-[1_1_320px] items-center gap-2.5 rounded-control border border-border-strong bg-surface px-3.5 transition-[border-color,box-shadow] focus-within:border-accent focus-within:shadow-focus">
+          <Icon name="search" className="text-text-secondary" />
+          <label htmlFor="link-search" className="sr-only">
+            Search links
+          </label>
+          <input
+            id="link-search"
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search by code or destination"
+            className="min-w-0 flex-1 border-0 bg-transparent py-3 text-[15px] text-ink outline-none"
+          />
+        </div>
+        <SegmentedControl<StatusFilter>
+          label="Status filter"
+          value={filter}
+          onChange={setFilter}
+          options={[
+            { value: "all", label: `All · ${countOf("all")}` },
+            { value: "Active", label: `Active · ${countOf("Active")}` },
+            { value: "Expired", label: `Expired · ${countOf("Expired")}` },
+          ]}
+        />
       </div>
 
-      {links.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-zinc-300 dark:border-zinc-700 p-12 text-center">
-          <p className="text-zinc-500 dark:text-zinc-400 mb-4">No links yet.</p>
-          <Link
-            href="/"
-            className="text-sm font-medium underline text-zinc-700 dark:text-zinc-300 hover:no-underline"
+      <Card>
+        {links.length === 0 ? (
+          <EmptyState
+            icon="link"
+            className="px-6 py-10"
+            action={
+              <Link href="/" className="font-semibold text-accent no-underline hover:text-accent-hover">
+                Create your first link →
+              </Link>
+            }
           >
-            Create your first link
-          </Link>
-        </div>
-      ) : (
-        <div className="overflow-x-auto rounded-xl border border-zinc-200 dark:border-zinc-800">
-          <table className="min-w-full divide-y divide-zinc-200 dark:divide-zinc-800 text-sm">
-            <thead className="bg-zinc-50 dark:bg-zinc-900">
+            No links yet.
+          </EmptyState>
+        ) : (
+          <DataTable caption="Short links" minWidth={860}>
+            <thead>
               <tr>
-                <th className="px-4 py-3 text-left font-medium text-zinc-500 dark:text-zinc-400">Code</th>
-                <th className="px-4 py-3 text-left font-medium text-zinc-500 dark:text-zinc-400">Destination</th>
-                <th className="px-4 py-3 text-left font-medium text-zinc-500 dark:text-zinc-400">Status</th>
-                <th className="px-4 py-3 text-left font-medium text-zinc-500 dark:text-zinc-400">Features</th>
-                <th className="px-4 py-3 text-right font-medium text-zinc-500 dark:text-zinc-400">Clicks</th>
-                <th className="px-4 py-3 text-left font-medium text-zinc-500 dark:text-zinc-400">Created</th>
-                <th className="px-4 py-3" />
+                <th scope="col" className="w-[19%]">Short link</th>
+                <th scope="col" className="w-[31%]">Destination</th>
+                <th scope="col" className="w-[11%]">Status</th>
+                <th scope="col" className="w-[12%]">Features</th>
+                <th scope="col" className="num w-[8%]">Clicks</th>
+                <th scope="col" className="w-[11%]">Created</th>
+                <ActionsHeader />
               </tr>
             </thead>
-            <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800 bg-white dark:bg-zinc-950">
-              {links.map((link) => (
-                <tr key={link.id} className="hover:bg-zinc-50 dark:hover:bg-zinc-900 transition-colors">
-                  <td className="px-4 py-3 font-mono font-medium text-zinc-900 dark:text-white">
-                    {link.shortCode}
-                  </td>
-                  <td className="px-4 py-3 max-w-xs truncate text-zinc-600 dark:text-zinc-400">
-                    <a
-                      href={link.destinationUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      title={link.destinationUrl}
-                      className="hover:underline"
-                    >
-                      {link.title ?? link.destinationUrl}
-                    </a>
-                  </td>
-                  <td className="px-4 py-3">
-                    <StatusBadge status={link.status} />
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex gap-1">
-                      {link.isAbTest && (
-                        <span className="rounded-full bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-400 px-2 py-0.5 text-xs font-medium">
-                          A/B
-                        </span>
-                      )}
-                      {link.hasGeoRoutes && (
-                        <span className="rounded-full bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-400 px-2 py-0.5 text-xs font-medium">
-                          Geo
-                        </span>
+            <tbody>
+              {visible.length === 0 && (
+                <EmptyRow colSpan={7}>No links match your search or filter.</EmptyRow>
+              )}
+              {visible.map((link) => (
+                <tr key={link.id}>
+                  <th scope="row">
+                    <div className="flex items-center gap-2">
+                      <ShortLinkText host={host} code={link.shortCode} className="text-sm" />
+                      {/* Offered only when the host is certain (see sharedLinkHost). */}
+                      {host && (
+                        <IconButton
+                          icon={copied === link.id ? "check" : "copy"}
+                          iconSize={14}
+                          size={28}
+                          label={
+                            copied === link.id ? "Copied" : `Copy ${host}/${link.shortCode}`
+                          }
+                          onClick={() => copy(shortUrl(host, link.shortCode), link.id)}
+                        />
                       )}
                     </div>
+                  </th>
+                  <td className="max-w-0">
+                    <DestinationText url={link.destinationUrl} title={link.title} />
                   </td>
-                  <td className="px-4 py-3 text-right text-zinc-700 dark:text-zinc-300">
-                    {link.clickCountSnapshot.toLocaleString()}
+                  <td>
+                    <LinkStatusPill status={link.status} />
                   </td>
-                  <td className="px-4 py-3 text-zinc-500 dark:text-zinc-500 whitespace-nowrap">
+                  <td>
+                    {link.isAbTest || link.hasGeoRoutes ? (
+                      <div className="flex gap-1.5">
+                        {link.isAbTest && <Badge tone="accent">A/B</Badge>}
+                        {link.hasGeoRoutes && <Badge tone="accent">Geo</Badge>}
+                      </div>
+                    ) : (
+                      <span className="text-[13px] text-text-tertiary">—</span>
+                    )}
+                  </td>
+                  <td className="num font-semibold">{link.clickCountSnapshot.toLocaleString()}</td>
+                  <td className="whitespace-nowrap text-text-secondary">
                     {new Date(link.createdAtUtc).toLocaleDateString()}
                   </td>
-                  <td className="px-4 py-3 text-right">
+                  <td className="num">
                     <Link
                       href={`/app/links/${link.id}`}
-                      className="text-xs font-medium text-zinc-500 hover:text-zinc-900 dark:hover:text-white transition-colors"
+                      className="whitespace-nowrap text-sm font-semibold text-accent no-underline hover:text-accent-hover"
                     >
                       View →
                     </Link>
@@ -132,28 +226,23 @@ export default function LinksPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
-        </div>
-      )}
+          </DataTable>
+        )}
 
-      {nextCursor && (
-        <p className="text-center text-xs text-zinc-400">More links available — pagination coming soon.</p>
-      )}
-    </div>
-  );
-}
-
-function StatusBadge({ status }: { status: string }) {
-  const styles: Record<string, string> = {
-    Active: "bg-green-100 text-green-700 dark:bg-green-950 dark:text-green-400",
-    Disabled: "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400",
-    Expired: "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-400",
-    Blocked: "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-400",
-    Deleted: "bg-zinc-100 text-zinc-400 dark:bg-zinc-800 dark:text-zinc-600",
-  };
-  return (
-    <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${styles[status] ?? styles.Disabled}`}>
-      {status}
-    </span>
+        {links.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle px-5 py-3.5 text-sm text-text-secondary">
+            <span>
+              Showing {visible.length.toLocaleString()} of {links.length.toLocaleString()}
+              {nextCursor ? " loaded" : ""} {links.length === 1 ? "link" : "links"}
+            </span>
+            {nextCursor && (
+              <Button variant="secondary" size="sm" onClick={handleLoadMore} disabled={loadingMore}>
+                {loadingMore ? "Loading…" : "Load more"}
+              </Button>
+            )}
+          </div>
+        )}
+      </Card>
+    </>
   );
 }

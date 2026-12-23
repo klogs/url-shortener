@@ -3,8 +3,18 @@
 import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
 import { listDomains, setDefaultDomain, type DomainSummary } from "@/lib/api";
+import { useCopy } from "@/lib/shortLinks";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { Button, IconButton } from "@/components/ui/Button";
+import { Card, CardHeader, CardTitle, EmptyState, PageStatus } from "@/components/ui/Card";
+import { ActionsHeader, DataTable } from "@/components/ui/DataTable";
+import { Notice } from "@/components/ui/Form";
+import { Icon } from "@/components/ui/Icon";
+import { StatusPill } from "@/components/ui/StatusPill";
 
 const BASE = process.env.BACKEND_API_URL ?? "";
+
+const DNS_EXAMPLE = "go.example.com. CNAME shortener.yourdomain.com.";
 
 export default function DomainsPage() {
   const { data: session, status } = useSession();
@@ -28,6 +38,7 @@ export default function DomainsPage() {
   // Set-default state
   const [settingDefault, setSettingDefault] = useState<Record<string, boolean>>({});
 
+  const { copied, copy } = useCopy();
   const token = session?.accessToken;
 
   useEffect(() => {
@@ -122,160 +133,185 @@ export default function DomainsPage() {
     }
   }
 
+  const header = (
+    <PageHeader
+      title="Domains"
+      description="Custom domains for your short links. Add a domain, then add a CNAME DNS record pointing to your shortener instance and click Verify."
+    />
+  );
+
   if (loading || status === "loading") {
-    return <div className="py-16 text-center text-sm text-zinc-400">Loading…</div>;
+    return (
+      <>
+        {header}
+        <PageStatus>Loading…</PageStatus>
+      </>
+    );
   }
 
   return (
-    <div className="max-w-2xl space-y-8">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Domains</h1>
-        <p className="mt-1 text-sm text-zinc-500">
-          Custom domains for your short links. Add a domain, then add a CNAME DNS record pointing to
-          your shortener instance and click Verify.
-        </p>
-      </div>
+    <>
+      {header}
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <Notice tone="danger">{error}</Notice>}
 
-      {/* Add domain form */}
-      <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-6 space-y-3">
-        <h2 className="text-sm font-semibold">Add domain</h2>
-        <div className="flex gap-2">
-          <input
-            type="text"
-            placeholder="go.example.com"
-            value={addHost}
-            onChange={(e) => setAddHost(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && handleAdd()}
-            className={inputCls + " flex-1"}
-          />
-          <button
-            onClick={handleAdd}
-            disabled={adding || !addHost.trim()}
-            className="rounded-lg bg-zinc-900 dark:bg-white px-4 py-2 text-xs font-medium
-              text-white dark:text-zinc-900 hover:bg-zinc-700 dark:hover:bg-zinc-200
-              disabled:opacity-40 transition-colors"
-          >
-            {adding ? "Adding…" : "Add"}
-          </button>
-        </div>
-        {addError && <p className="text-xs text-red-600">{addError}</p>}
-      </div>
+      {/* Add domain */}
+      <Card padded className="flex flex-col gap-3">
+        <label htmlFor="add-domain" className="text-sm font-semibold text-ink">
+          Add domain
+        </label>
+        <form
+          className="flex flex-wrap items-center gap-2.5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleAdd();
+          }}
+        >
+          <div className="flex flex-[1_1_320px] items-center gap-2.5 rounded-xl border-[1.5px] border-accent bg-surface px-3.5 shadow-focus">
+            <Icon name="globe" className="text-accent" />
+            <input
+              id="add-domain"
+              type="text"
+              placeholder="go.example.com"
+              value={addHost}
+              onChange={(e) => setAddHost(e.target.value)}
+              autoComplete="off"
+              spellCheck={false}
+              className="min-w-0 flex-1 border-0 bg-transparent py-[13px] font-mono text-[15px] text-ink outline-none"
+            />
+          </div>
+          <Button type="submit" icon="plus" disabled={adding || !addHost.trim()}>
+            {adding ? "Adding…" : "Add domain"}
+          </Button>
+        </form>
+        {addError && <Notice tone="danger">{addError}</Notice>}
+      </Card>
 
       {/* Domain list */}
-      {domains.length === 0 ? (
-        <p className="text-sm text-zinc-400">No domains yet.</p>
-      ) : (
-        <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 overflow-hidden">
-          <table className="w-full text-sm">
+      <Card>
+        <CardHeader title="Your domains" />
+        {domains.length === 0 ? (
+          <EmptyState icon="globe" className="px-6 py-6">
+            No domains yet.
+          </EmptyState>
+        ) : (
+          <DataTable caption="Your domains" minWidth={720}>
             <thead>
-              <tr className="border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/50">
-                <th className="px-4 py-3 text-left text-xs font-medium text-zinc-500">Host</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-zinc-500">Status</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-zinc-500">Default</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-zinc-500">Added</th>
-                <th className="px-4 py-3" />
+              <tr>
+                <th scope="col" className="w-[30%]">Host</th>
+                <th scope="col" className="w-[16%]">Status</th>
+                <th scope="col" className="w-[16%]">Default</th>
+                <th scope="col" className="w-[14%]">Added</th>
+                <ActionsHeader />
               </tr>
             </thead>
-            <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
+            <tbody>
               {domains.map((domain) => (
-                <tr key={domain.id} className="hover:bg-zinc-50 dark:hover:bg-zinc-900/30 transition-colors">
-                  <td className="px-4 py-3 font-mono font-medium">{domain.host}</td>
-                  <td className="px-4 py-3">
+                <tr key={domain.id}>
+                  <th scope="row" className="font-mono text-sm">
+                    {domain.host}
+                  </th>
+                  <td>
                     {domain.isVerified ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-green-100 dark:bg-green-950 px-2 py-0.5 text-xs font-medium text-green-700 dark:text-green-400">
-                        ✓ Verified
-                      </span>
+                      <StatusPill tone="success">Verified</StatusPill>
                     ) : (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 dark:bg-amber-950 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-400">
-                        Pending
-                      </span>
+                      <StatusPill tone="warning">Pending</StatusPill>
                     )}
                   </td>
-                  <td className="px-4 py-3">
+                  <td>
                     {domain.isDefault ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-blue-100 dark:bg-blue-950 px-2 py-0.5 text-xs font-medium text-blue-700 dark:text-blue-400">
-                        ★ Default
+                      <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-accent">
+                        <Icon name="star" size={14} />
+                        Default
                       </span>
                     ) : (
-                      <button
+                      <Button
+                        variant="secondary"
+                        size="sm"
                         onClick={() => handleSetDefault(domain.id)}
                         disabled={settingDefault[domain.id]}
-                        className="rounded-lg border border-zinc-200 dark:border-zinc-700 px-2 py-0.5 text-xs
-                          font-medium text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40 transition-colors"
                       >
                         {settingDefault[domain.id] ? "Setting…" : "Set default"}
-                      </button>
+                      </Button>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-xs text-zinc-400">
+                  <td className="whitespace-nowrap text-text-secondary">
                     {new Date(domain.createdAtUtc).toLocaleDateString()}
                   </td>
-                  <td className="px-4 py-3">
-                    <div className="flex justify-end items-center gap-2">
+                  <td>
+                    <div className="flex items-center justify-end gap-2">
                       {verifyResult[domain.id] && (
-                        <span className={`text-xs ${verifyResult[domain.id] === "Verified!" ? "text-green-600" : "text-red-600"}`}>
+                        <span
+                          role="status"
+                          className={`text-[13px] font-medium ${
+                            verifyResult[domain.id] === "Verified!" ? "text-success" : "text-danger"
+                          }`}
+                        >
                           {verifyResult[domain.id]}
                         </span>
                       )}
                       {!domain.isVerified && (
-                        <button
+                        <Button
+                          variant="secondary"
+                          size="sm"
                           onClick={() => handleVerify(domain.id)}
                           disabled={verifying[domain.id]}
-                          className="rounded-lg border border-zinc-200 dark:border-zinc-700 px-3 py-1 text-xs
-                            font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40 transition-colors"
                         >
                           {verifying[domain.id] ? "Checking…" : "Verify"}
-                        </button>
+                        </Button>
                       )}
                       {confirmRemove === domain.id ? (
-                        <div className="flex gap-1">
-                          <button
+                        <>
+                          <Button
+                            variant="dangerSolid"
+                            size="sm"
                             onClick={() => handleRemove(domain.id)}
                             disabled={removing[domain.id]}
-                            className="rounded-lg bg-red-600 px-3 py-1 text-xs font-medium text-white
-                              hover:bg-red-700 disabled:opacity-50 transition-colors"
                           >
                             {removing[domain.id] ? "Removing…" : "Confirm"}
-                          </button>
-                          <button
-                            onClick={() => setConfirmRemove(null)}
-                            className="rounded-lg border border-zinc-200 dark:border-zinc-700 px-3 py-1
-                              text-xs font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
-                          >
+                          </Button>
+                          <Button variant="secondary" size="sm" onClick={() => setConfirmRemove(null)}>
                             Cancel
-                          </button>
-                        </div>
+                          </Button>
+                        </>
                       ) : (
-                        <button
+                        <Button
+                          variant="danger"
+                          size="sm"
+                          aria-label={`Remove ${domain.host}`}
                           onClick={() => setConfirmRemove(domain.id)}
-                          className="rounded-lg border border-red-200 dark:border-red-900 px-3 py-1 text-xs
-                            font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950 transition-colors"
                         >
                           Remove
-                        </button>
+                        </Button>
                       )}
                     </div>
                   </td>
                 </tr>
               ))}
             </tbody>
-          </table>
-        </div>
-      )}
+          </DataTable>
+        )}
+      </Card>
 
-      <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-4 text-xs text-zinc-500 space-y-1">
-        <p className="font-medium text-zinc-700 dark:text-zinc-300">DNS setup</p>
-        <p>Add a CNAME record for your subdomain pointing to your shortener hostname, then click Verify.</p>
-        <p className="font-mono bg-zinc-100 dark:bg-zinc-900 rounded px-2 py-1 inline-block mt-1">
-          go.example.com. CNAME shortener.yourdomain.com.
+      {/* DNS setup */}
+      <Card padded className="flex flex-col gap-3.5">
+        <CardTitle>DNS setup</CardTitle>
+        <p className="m-0 text-[15px] leading-normal text-text-secondary">
+          Add a CNAME record for your subdomain pointing to your shortener hostname, then click Verify.
         </p>
-      </div>
-    </div>
+        <div className="flex items-center justify-between gap-3 rounded-xl bg-inverse px-[18px] py-4">
+          <code className="min-w-0 overflow-x-auto whitespace-nowrap font-mono text-sm text-on-inverse-soft">
+            go.example.com. <span className="text-on-ink-accent">CNAME</span> shortener.yourdomain.com.
+          </code>
+          <IconButton
+            icon={copied === "dns" ? "check" : "copy"}
+            iconSize={16}
+            tone="inverse"
+            label={copied === "dns" ? "Copied" : "Copy DNS record"}
+            onClick={() => copy(DNS_EXAMPLE, "dns")}
+          />
+        </div>
+      </Card>
+    </>
   );
 }
-
-const inputCls =
-  "rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 " +
-  "px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-zinc-400 dark:focus:ring-zinc-500";
